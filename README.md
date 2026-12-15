@@ -1,81 +1,91 @@
 # ⚡ FocusForge
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-Brand%20Protected-red.svg" alt="License: FocusFlow Brand License — no rebranding" />
-  <img src="https://img.shields.io/badge/dependencies-0-brightgreen.svg" alt="Zero dependencies" />
-  <img src="https://img.shields.io/badge/prs-welcome-orange.svg" alt="PRs welcome" />
+  <img src="icon.svg" width="112" alt="FocusForge glossy black, gold, and red icon" />
 </p>
 
-**FocusForge** is a beautiful, minimalist Pomodoro timer and task tracker that helps you stay in flow. No accounts, no tracking, no server — everything runs and stays in your browser.
+<p align="center">
+  <img src="https://img.shields.io/badge/license-A.R.J%20Proprietary-red.svg" alt="License: A.R.J Proprietary" />
+  <img src="https://img.shields.io/badge/dependencies-0-gold.svg" alt="Zero dependencies" />
+  <img src="https://img.shields.io/badge/PWA-offline%20ready-black.svg" alt="Offline-ready PWA" />
+</p>
 
-**🔗 Live demo: [arj-codex.github.io/focusforge](https://arj-codex.github.io/focusforge)**
+**FocusForge** is a polished Pomodoro timer and task tracker in the FORGE visual identity: glossy black first, shiny gold second, and vivid glossy red for action. It has no accounts, tracking, ads, or runtime dependencies. Timer, task, theme, and statistics data stay on the device.
 
-## ✨ Features
+**Live demo:** [arj-codex.github.io/focusforge](https://arj-codex.github.io/focusforge)
 
-- 🍅 **Pomodoro timer** — focus sessions with automatic short and long breaks
-- ⚙️ **Adjustable settings** — customize focus/break durations, sessions before a long break, and auto-start behavior
-- ⏭ **Skip** — jump to the next phase anytime
-- ✅ **Task tracker** — add tasks, mark them done, and pin one as your current focus
-- 📊 **Daily stats** — sessions completed, focus minutes, and a day-streak to keep you motivated
-- 🌗 **Dark & light themes** — follows your preference, saved between visits
-- 🔔 **Alerts** — gentle chime + desktop notification when a session ends
-- ⌨️ **Keyboard shortcuts** — `Space` to start/pause, `R` to reset
-- 💾 **Private by design** — all data lives in `localStorage`; nothing ever leaves your device
-- 📱 **Responsive** — works great on desktop, tablet, and phone
+## Features
 
-## 🚀 Getting Started
+- Pomodoro focus, short-break, and long-break phases with automatic transitions
+- Persistent running and paused timer state across reloads and background tabs
+- Catch-up after the page returns, without letting sound or notification failures block completion
+- Task tracker with a pinned current task and full keyboard operation
+- Local-calendar daily sessions, focus minutes, and day streak
+- Dark and light themes; first visit follows the system preference, then the chosen theme is saved
+- Chime and service-worker notifications where the browser supports them
+- Clear menu, Back, and Close navigation, including Escape and browser Back for overlays
+- Branded PNG statistics share card
+- Installable/offline-ready PWA shell after the first successful load over HTTPS or localhost
+- Responsive, touch-friendly controls and reduced-motion support
 
-No build step, no dependencies. Just open it:
+## Getting Started
+
+No build step or dependency installation is required. Serve the folder over HTTP so the service worker can register:
 
 ```bash
 git clone https://github.com/ARJ-CODEX/focusforge.git
 cd focusforge
-# open index.html in your browser, or serve it:
-npx serve .
+python3 -m http.server 8000
 ```
 
-Or simply use the [live demo](https://arj-codex.github.io/focusflow).
+Then open `http://localhost:8000`. Opening `index.html` directly still runs the timer, but browsers do not provide service-worker offline support or persistent notifications for `file://` pages.
 
-## ⌨️ Keyboard Shortcuts
+## Keyboard Shortcuts
+
+Shortcuts are ignored while typing, while a menu/dialog is open, with modifier keys, or when focus is on an interactive control.
 
 | Key | Action |
 | --- | --- |
-| `Space` | Start / pause the timer |
+| `Space` | Start, pause, or resume |
 | `S` | Skip to the next phase |
-| `R` | Reset the current session |
+| `R` | Reset the current phase |
+| `Esc` | Close the menu or settings |
 
-## 🛠 Tech Stack
+## Tests
 
-- **HTML5** + **CSS3** + **vanilla JavaScript (ES6+)**
-- Zero frameworks, zero dependencies, zero build tools
-- Web Audio API for the chime · SVG for the progress ring
+The dependency-free Node test suite covers timer catch-up, local dates, streaks, storage migration/sanitization, shortcut scoping, security regressions, PWA files, navigation, animation, and performance-sensitive rendering rules:
 
-## 📂 Project Structure
-
+```bash
+node --check core.js
+node --check app.js
+node --check sw.js
+node --test
 ```
+
+## Project Structure
+
+```text
 focusforge/
-├── index.html   # Markup
-├── style.css    # Styling (themes, responsive layout)
-├── app.js       # Timer, tasks, stats, persistence
+├── index.html              # Markup and navigation
+├── style.css               # FORGE identity, motion, responsive layout
+├── core.js                 # Pure timer/date/storage logic
+├── app.js                  # Browser UI and platform integration
+├── sw.js                   # Offline shell and notification clicks
+├── manifest.webmanifest    # PWA metadata
+├── icon.svg                # Glossy FORGE icon
+├── tests/                  # Node regression tests
+├── docs/LESSONS_LEARNED.md # Reusable audit and engineering lessons
+├── CHANGELOG.md
+├── LICENSE
 └── README.md
 ```
 
-## 🤝 Contributing
+## Privacy
 
-Contributions are welcome! Feel free to open an issue or submit a pull request — small improvements are just as appreciated as big features.
+FocusForge stores settings, tasks, statistics, theme, and timer state in browser `localStorage` on the user's device. It does not send that data to a server. Clearing site data removes it.
 
-## ™ Trademark & Branding
+## License and Branding
 
-**FocusForge™** and its logo are the exclusive brand of **ARJ-CODEX**.
+FocusForge is published under the **A.R.J Proprietary License**. All rights are reserved by A.R.J. Viewing or downloading the repository does not grant permission to use, copy, modify, redistribute, sell, or rebrand the software. See [LICENSE](LICENSE).
 
-You may use the FocusForge name only to refer to this original project. You may **not**:
-
-- Rebrand or redistribute this project under any other name
-- Use the FocusFlow name or logo for your own products, domains, or marketing
-- Present a modified version as an official FocusFlow release
-
-Personal and internal use is free, and contributions to this repository are welcome — see the [License](LICENSE) for full terms.
-
-## 📄 License
-
-Released under the **[FocusForge Brand License (FBL)](LICENSE)** — free to use, protected against rebranding.
+The application icon is transparent outside its brand frame, with glossy black only inside the frame.
