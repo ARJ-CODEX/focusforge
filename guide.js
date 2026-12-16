@@ -1,0 +1,22 @@
+/* Complete in-app user guide by A.R.J. */
+(() => {
+  const guideText = "# FocusForge User Guide\n\nFocusForge is a Pomodoro timer and task tracker by A.R.J.\n\n## Start a focus session\nChoose a task, review timer settings, and press Start. Sound unlocks during Start so completion alerts can play.\n\n## Timer behavior\nRunning and paused timer state persists across reloads. If a phase expires while the app is closed or hidden, FocusForge catches up when it returns. Pause recalculates remaining time from the deadline.\n\n## Tasks and statistics\nAdd, complete, delete, and focus tasks with touch or keyboard. Statistics use your local calendar, and streaks expire correctly.\n\n## Notifications\nAllow notifications if you want completion alerts. FocusForge completes statistics and phase changes before attempting sound or notification delivery.\n\n## Navigation and data\nUse the menu, Back, Close, and Escape controls. Settings, tasks, statistics, theme, and timer state are sanitized and stored locally. Legacy data is migrated without overwriting newer data.\n\n## Troubleshooting\n- If no sound plays, interact with Start and check device volume/browser permissions.\n- If notifications do not appear, check browser/app notification permission.\n- If storage is blocked or full, export or clear old browser/app data.\n\n## License\nProprietary A.R.J License. All rights reserved. See `LICENSE`.\n\nA.R.J\n";
+  const style = document.createElement('style');
+  style.textContent = `.arj-guide-button{position:fixed;right:16px;bottom:16px;z-index:9998;min-height:44px;padding:0 18px;border:1px solid #d4af37;border-radius:999px;background:#08080b;color:#f2c94c;font:700 15px system-ui;box-shadow:0 10px 30px #0009;cursor:pointer;transition:transform .18s ease,background .18s ease}.arj-guide-button:hover{transform:translateY(-2px);background:#160006}.arj-guide-backdrop{position:fixed;inset:0;z-index:9999;background:#000c;display:grid;place-items:center;padding:16px}.arj-guide-panel{width:min(760px,100%);max-height:min(88vh,900px);overflow:auto;background:#0b0b10;color:#f5f0df;border:1px solid #d4af37;border-radius:20px;padding:20px;box-shadow:0 24px 70px #000;animation:arjGuideIn .22s ease}@keyframes arjGuideIn{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}.arj-guide-head{display:flex;gap:12px;align-items:center;justify-content:space-between;position:sticky;top:-20px;background:#0b0b10;padding:14px 0}.arj-guide-head button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid #d4af37;background:#160006;color:#f2c94c;font-weight:700;cursor:pointer}.arj-guide-body{white-space:pre-wrap;line-height:1.65;font:16px system-ui}@media(prefers-reduced-motion:reduce){.arj-guide-button,.arj-guide-panel{transition:none;animation:none}}`;
+  document.head.append(style);
+  const button=document.createElement('button');button.className='arj-guide-button';button.type='button';button.textContent='Guide';button.setAttribute('aria-label','Open complete user guide');
+  let backdrop=null,lastFocus=null;
+  function close(){if(!backdrop)return;backdrop.remove();backdrop=null;document.removeEventListener('keydown',onKey);if(lastFocus)lastFocus.focus();}
+  function onKey(event){if(event.key==='Escape')close();}
+  function open(){lastFocus=document.activeElement;backdrop=document.createElement('div');backdrop.className='arj-guide-backdrop';
+    const panel=document.createElement('section');panel.className='arj-guide-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Complete user guide');
+    const head=document.createElement('div');head.className='arj-guide-head';
+    const back=document.createElement('button');back.type='button';back.textContent='← Back';back.addEventListener('click',close);
+    const title=document.createElement('strong');title.textContent='Complete Guide';
+    const closeButton=document.createElement('button');closeButton.type='button';closeButton.textContent='Close ✕';closeButton.addEventListener('click',close);
+    head.append(back,title,closeButton);
+    const body=document.createElement('div');body.className='arj-guide-body';body.textContent=guideText;
+    panel.append(head,body);backdrop.append(panel);backdrop.addEventListener('click',event=>{if(event.target===backdrop)close();});
+    document.body.append(backdrop);document.addEventListener('keydown',onKey);closeButton.focus();}
+  button.addEventListener('click',open);document.body.append(button);
+})();
