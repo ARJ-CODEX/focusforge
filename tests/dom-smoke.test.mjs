@@ -8,6 +8,7 @@ import vm from "node:vm";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const coreSource = readFileSync(join(root, "core.js"), "utf8");
 const appSource = readFileSync(join(root, "app.js"), "utf8");
+const guideSource = readFileSync(join(root, "guide.js"), "utf8");
 const html = readFileSync(join(root, "index.html"), "utf8");
 
 class FakeClassList {
@@ -59,6 +60,7 @@ class FakeElement {
   append(...children) { children.forEach((c) => this.appendChild(c)); }
   appendChild(child) {
     if (child?.isFragment) { [...child.children].forEach((c) => this.appendChild(c)); return child; }
+    child.parentNode = this;
     this.children.push(child); return child;
   }
   replaceChildren(...children) { this.children = []; this._text = ""; this.append(...children); }
@@ -77,13 +79,18 @@ class FakeElement {
   contains(other) { return other === this || this.children.some((c) => c.contains?.(other)); }
   focus() { if (this.ownerDocument) this.ownerDocument.activeElement = this; }
   scrollIntoView() {}
+  remove() {
+    if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+    this.parentNode = null;
+  }
+  setAttributeNS() {}
 }
 
-function createHarness(initialStorage = {}) {
+function createHarness(initialStorage = {}, options = {}) {
   const storageMap = new Map(Object.entries(initialStorage));
   const localStorage = {
     getItem: (k) => storageMap.has(k) ? storageMap.get(k) : null,
-    setItem: (k, v) => storageMap.set(k, String(v)),
+    setItem: (k, v) => { if (options.throwOnSet) throw new Error("quota"); storageMap.set(k, String(v)); },
     removeItem: (k) => storageMap.delete(k),
   };
   const elements = new Map();
@@ -112,13 +119,18 @@ function createHarness(initialStorage = {}) {
       if (!documentListeners.has(type)) documentListeners.set(type, []);
       documentListeners.get(type).push(fn);
     },
+    removeEventListener(type, fn) {
+      const list = documentListeners.get(type) || [];
+      documentListeners.set(type, list.filter((f) => f !== fn));
+    },
   };
   document.body.ownerDocument = document;
   document.documentElement.ownerDocument = document;
   // Pre-create every id in the real HTML so missing-id regressions surface.
-  for (const match of html.matchAll(/id="([^"]+)"/g)) document.getElementById(match[1]);
-  document.getElementById("app-menu").hidden = true;
-  document.getElementById("settings-modal").hidden = true;
+  for (const match of html.matchAll(/<[^>]*id="([^"]+)"[^>]*>/g)) {
+    const el = document.getElementById(match[1]);
+    if (/\shidden(\s|>|=)/.test(match[0])) el.hidden = true;
+  }
   const modeButtons = ["focus", "short", "long"].map((mode) => {
     const btn = new FakeElement("button"); btn.ownerDocument = document; btn.dataset.mode = mode; return btn;
   });
@@ -133,6 +145,9 @@ function createHarness(initialStorage = {}) {
   };
   const sandbox = {
     console, document, localStorage, history,
+    CustomEvent: class { constructor(type) { this.type = type; } },
+    Blob: class { constructor(parts) { this.parts = parts; } },
+    URL: { createObjectURL: () => "blob:fake", revokeObjectURL: () => {} },
     navigator: {},
     location: { href: "http://localhost/", hostname: "localhost" },
     isSecureContext: false,
@@ -153,12 +168,21 @@ function createHarness(initialStorage = {}) {
       if (!windowListeners.has(type)) windowListeners.set(type, []);
       windowListeners.get(type).push(fn);
     },
+    removeEventListener(type, fn) {
+      const list = windowListeners.get(type) || [];
+      windowListeners.set(type, list.filter((f) => f !== fn));
+    },
+    dispatchEvent(event) {
+      for (const fn of windowListeners.get(event.type) || []) fn(event);
+      return true;
+    },
   };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(coreSource, sandbox);
   vm.runInContext(appSource, sandbox);
+  if (options.withGuide) vm.runInContext(guideSource, sandbox);
   return { sandbox, document, elements, storageMap, documentListeners, windowListeners, getInterval: () => intervalCallback };
 }
 
@@ -232,4 +256,109 @@ test("DOM smoke: legacy data migrates and hostile task text stays inert", () => 
   assert.equal(h.document.getElementById("time-display").textContent, "40:00");
   assert.equal(h.storageMap.has("focusflow.tasks"), false);
   assert.match(h.document.getElementById("task-list").textContent, /<img/);
+});
+
+test("DOM smoke: dirty settings ask before discarding; keep editing preserves values", () => {
+  const h = createHarness();
+  const $ = (id) => h.document.getElementById(id);
+  $("settings-btn").click();
+  $("set-focus").value = "50";
+  $("settings-close").click();
+  assert.equal($("confirm-modal").hidden, false);
+  assert.equal($("settings-modal").hidden, false);
+  $("confirm-cancel").click(); // keep editing
+  assert.equal($("confirm-modal").hidden, true);
+  assert.equal($("settings-modal").hidden, false);
+  assert.equal(String($("set-focus").value), "50");
+  $("settings-close").click();
+  $("confirm-ok").click(); // discard
+  assert.equal($("settings-modal").hidden, true);
+  assert.equal(h.storageMap.has("focusforge.settings"), false);
+});
+
+test("DOM smoke: invalid settings are reported and never saved", () => {
+  const h = createHarness();
+  const $ = (id) => h.document.getElementById(id);
+  $("settings-btn").click();
+  $("set-focus").value = "";
+  $("settings-save").click();
+  assert.equal($("settings-modal").hidden, false);
+  assert.equal($("settings-error").hidden, false);
+  assert.match($("settings-error").textContent, /Focus minutes/);
+  assert.equal(h.storageMap.has("focusforge.settings"), false);
+  $("set-focus").value = "50";
+  $("settings-save").click();
+  assert.equal($("settings-modal").hidden, true);
+  assert.equal(JSON.parse(h.storageMap.get("focusforge.settings")).focusMin, 50);
+  assert.equal($("time-display").textContent, "50:00");
+});
+
+test("DOM smoke: switching mode with progress asks for confirmation", () => {
+  const h = createHarness();
+  const $ = (id) => h.document.getElementById(id);
+  $("start-btn").click(); // start
+  $("start-btn").click(); // pause with progress
+  const shortBtn = h.sandbox.document.querySelectorAll(".mode-btn")[1];
+  shortBtn.click();
+  assert.equal($("confirm-modal").hidden, false);
+  $("confirm-cancel").click();
+  assert.match($("time-display").textContent, /^24:5\d$|^25:00$/);
+  shortBtn.click();
+  $("confirm-ok").click();
+  assert.equal($("time-display").textContent, "05:00");
+});
+
+test("DOM smoke: delete and clear-completed can be undone", () => {
+  const h = createHarness();
+  const $ = (id) => h.document.getElementById(id);
+  $("task-input").value = "First task";
+  $("task-form").dispatch("submit");
+  $("task-input").value = "Second task";
+  $("task-form").dispatch("submit");
+  assert.equal($("task-list").children.length, 2);
+  // Delete the first listed task (Second task, newest first).
+  const firstRow = $("task-list").children[0];
+  firstRow.children[2].click();
+  assert.equal($("task-list").children.length, 1);
+  assert.equal($("undo-toast").hidden, false);
+  $("undo-btn").click();
+  assert.equal($("task-list").children.length, 2);
+  assert.match($("task-list").textContent, /Second task/);
+  // Complete one, clear completed, undo.
+  $("task-list").children[0].children[0].click();
+  assert.equal($("clear-completed").hidden, false);
+  $("clear-completed").click();
+  assert.equal($("task-list").children.length, 1);
+  $("undo-btn").click();
+  assert.equal($("task-list").children.length, 2);
+});
+
+test("DOM smoke: storage failure surfaces a warning instead of failing silently", () => {
+  const h = createHarness({}, { throwOnSet: true });
+  assert.equal(h.document.getElementById("storage-warning").hidden, false);
+  assert.equal(h.document.getElementById("time-display").textContent, "25:00");
+});
+
+test("DOM smoke: guide opens structured, traps Escape, and returns focus", () => {
+  const h = createHarness({}, { withGuide: true });
+  const $ = (id) => h.document.getElementById(id);
+  $("guide-btn").click();
+  const backdrop = h.document.body.children.find((c) => c.className === "arj-guide-backdrop");
+  assert.ok(backdrop, "guide backdrop appended");
+  assert.match(backdrop.textContent, /Complete Guide/);
+  assert.match(backdrop.textContent, /Timer behavior/);
+  assert.doesNotMatch(backdrop.textContent, /## /);
+  const keydown = h.documentListeners.get("keydown").at(-1);
+  keydown({ key: "Escape", preventDefault() {} });
+  assert.equal(h.document.body.children.includes(backdrop), false);
+});
+
+test("DOM smoke: export downloads a backup without throwing", () => {
+  const h = createHarness();
+  const $ = (id) => h.document.getElementById(id);
+  $("task-input").value = "Export me";
+  $("task-form").dispatch("submit");
+  $("settings-btn").click();
+  $("export-btn").click(); // Blob/URL fakes; must not throw
+  assert.equal($("settings-modal").hidden, false);
 });

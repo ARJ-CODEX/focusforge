@@ -1,22 +1,165 @@
-/* Complete in-app user guide by A.R.J. */
+/* Complete in-app user guide by A.R.J.
+   Structured DOM with textContent only: guide text is never parsed as HTML,
+   and styling lives in style.css so the Content Security Policy stays strict. */
 (() => {
-  const guideText = "# FocusForge User Guide\n\nFocusForge is a Pomodoro timer and task tracker by A.R.J.\n\n## Start a focus session\nChoose a task, review timer settings, and press Start. Sound unlocks during Start so completion alerts can play.\n\n## Timer behavior\nRunning and paused timer state persists across reloads. If a phase expires while the app is closed or hidden, FocusForge catches up when it returns. Pause recalculates remaining time from the deadline.\n\n## Tasks and statistics\nAdd, complete, delete, and focus tasks with touch or keyboard. Statistics use your local calendar, and streaks expire correctly.\n\n## Notifications\nAllow notifications if you want completion alerts. FocusForge completes statistics and phase changes before attempting sound or notification delivery.\n\n## Navigation and data\nUse the menu, Back, Close, and Escape controls. Settings, tasks, statistics, theme, and timer state are sanitized and stored locally. Legacy data is migrated without overwriting newer data.\n\n## Troubleshooting\n- If no sound plays, interact with Start and check device volume/browser permissions.\n- If notifications do not appear, check browser/app notification permission.\n- If storage is blocked or full, export or clear old browser/app data.\n\n## License\nProprietary A.R.J License. All rights reserved. See `LICENSE`.\n\nA.R.J\n";
-  const style = document.createElement('style');
-  style.textContent = `.arj-guide-button{position:fixed;right:16px;bottom:16px;z-index:9998;min-height:44px;padding:0 18px;border:1px solid #d4af37;border-radius:999px;background:#08080b;color:#f2c94c;font:700 15px system-ui;box-shadow:0 10px 30px #0009;cursor:pointer;transition:transform .18s ease,background .18s ease}.arj-guide-button:hover{transform:translateY(-2px);background:#160006}.arj-guide-backdrop{position:fixed;inset:0;z-index:9999;background:#000c;display:grid;place-items:center;padding:16px}.arj-guide-panel{width:min(760px,100%);max-height:min(88vh,900px);overflow:auto;background:#0b0b10;color:#f5f0df;border:1px solid #d4af37;border-radius:20px;padding:20px;box-shadow:0 24px 70px #000;animation:arjGuideIn .22s ease}@keyframes arjGuideIn{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}.arj-guide-head{display:flex;gap:12px;align-items:center;justify-content:space-between;position:sticky;top:-20px;background:#0b0b10;padding:14px 0}.arj-guide-head button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid #d4af37;background:#160006;color:#f2c94c;font-weight:700;cursor:pointer}.arj-guide-body{white-space:pre-wrap;line-height:1.65;font:16px system-ui}@media(prefers-reduced-motion:reduce){.arj-guide-button,.arj-guide-panel{transition:none;animation:none}}`;
-  style.textContent += `.arj-guide-button{border-radius:50%;width:56px;height:56px;padding:0}.arj-guide-panel{border-radius:28px;animation:arjGuideIn .35s ease}/* Distinct app guide treatment. */`;document.head.append(style);
-  const button=document.createElement('button');button.className='arj-guide-button';button.type='button';button.textContent='Guide';button.setAttribute('aria-label','Open complete user guide');
-  let backdrop=null,lastFocus=null;
-  function close(){if(!backdrop)return;backdrop.remove();backdrop=null;document.removeEventListener('keydown',onKey);if(lastFocus)lastFocus.focus();}
-  function onKey(event){if(event.key==='Escape')close();}
-  function open(){lastFocus=document.activeElement;backdrop=document.createElement('div');backdrop.className='arj-guide-backdrop';
-    const panel=document.createElement('section');panel.className='arj-guide-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Complete user guide');
-    const head=document.createElement('div');head.className='arj-guide-head';
-    const back=document.createElement('button');back.type='button';back.textContent='← Back';back.addEventListener('click',close);
-    const title=document.createElement('strong');title.textContent='Complete Guide';
-    const closeButton=document.createElement('button');closeButton.type='button';closeButton.textContent='Close ✕';closeButton.addEventListener('click',close);
-    head.append(back,title,closeButton);
-    const body=document.createElement('div');body.className='arj-guide-body';body.textContent=guideText;
-    panel.append(head,body);backdrop.append(panel);backdrop.addEventListener('click',event=>{if(event.target===backdrop)close();});
-    document.body.append(backdrop);document.addEventListener('keydown',onKey);closeButton.focus();}
-  button.addEventListener('click',open);document.body.append(button);
+  "use strict";
+
+  const SECTIONS = [
+    ["Start a focus session", [
+      "Add a task, select it so it appears as the current task, review the timer settings, then press Start.",
+      "Use the Focus, Short Break, and Long Break tabs to choose a phase. Switching, skipping, or resetting a phase with progress asks for confirmation first, so a session is never discarded by one accidental tap.",
+      "The gold dots under the time show completed focus sessions in the current cycle. After the configured number of sessions, the next break is a long break.",
+    ]],
+    ["Timer behavior", [
+      "Running and paused timer state persists across reloads. Remaining time is calculated from a saved deadline, so background tab throttling cannot stretch a phase.",
+      "If a phase expires while the app is closed, hidden, or restored from the back/forward cache, FocusForge catches up when it returns and credits each completed focus session once.",
+      "Pause recalculates remaining time from the deadline. Pausing after a phase has already expired completes that phase instead of leaving the timer at 00:00.",
+      "Changing durations in Settings does not change the length or credited minutes of a session already in progress; new durations apply to later phases.",
+      "After a very long absence with auto-start enabled, catch-up is bounded. FocusForge stops at a fresh paused focus session rather than crediting unbounded sessions.",
+    ]],
+    ["Tasks", [
+      "Add tasks with the input and Add button. Select a task to pin it as the current task; select it again to unpin it.",
+      "Use the check button to complete or reopen a task, and the delete button to remove one. Deleting and clearing completed tasks can be undone for a few seconds.",
+      "The task list holds up to 500 tasks. Task text is stored and displayed as plain text, never as HTML.",
+    ]],
+    ["Statistics and streaks", [
+      "Sessions today, focus minutes, and the day streak use your local calendar day, including daylight-saving changes.",
+      "The Last 7 days chart shows focus minutes per day from a local history kept for up to 366 days.",
+      "A streak continues when you complete a focus session on consecutive local days and resets after a missed day. Clock or timezone changes do not erase an earned streak.",
+    ]],
+    ["Settings", [
+      "Focus minutes: 1 to 90. Short break: 1 to 30. Long break: 1 to 60. Long break every: 2 to 8 sessions. Invalid values are reported and are not saved.",
+      "Auto-start breaks and auto-start next focus control phase transitions. Completion sound and vibration and completion notifications can each be turned off.",
+      "Closing Settings with unsaved changes asks whether to discard them or keep editing.",
+    ]],
+    ["Sound and notifications", [
+      "Sound unlocks during the Start tap or click, as browsers require a user gesture before audio can play.",
+      "Notification permission is requested only when you press Start and notifications are enabled. Completion is recorded before any sound or notification is attempted, so an alert failure cannot lose a session.",
+      "A web app cannot guarantee an alarm while the browser or device is fully closed. If a phase ends while FocusForge is away, it catches up and alerts on return where the platform allows.",
+    ]],
+    ["Navigation and keyboard", [
+      "Use the menu for Timer, Tasks, Stats, Guide, Settings, Share stats, Export data, and Theme. Every dialog provides Back and Close controls, Escape closes it, and browser Back closes overlays.",
+      "Shortcuts: Space starts, pauses, or resumes; S skips; R resets; G opens this guide; Escape closes a menu or dialog. Shortcuts are ignored while typing, while a dialog is open, with modifier keys, or when focus is on a button or link.",
+    ]],
+    ["Your data: export, import, and clear", [
+      "Settings, tasks, statistics, theme, and timer state are stored only in this browser on this device. FocusForge has no account and sends no data to a server.",
+      "Export in Settings or the menu downloads a JSON backup. Import validates and sanitizes a backup, then asks before replacing current data. Clear all data removes FocusForge data from this browser after confirmation.",
+      "If storage is blocked or full, FocusForge shows a warning. Export a backup, then free browser storage so changes can be saved again.",
+      "Data from the earlier FocusFlow storage keys is migrated once, without overwriting newer FocusForge data. Corrupt legacy values are left in place for manual recovery instead of being deleted.",
+    ]],
+    ["Install and offline use", [
+      "Serve or open FocusForge over HTTPS (or localhost) and use the browser install or Add to Home Screen action where available.",
+      "After the first successful load, the app shell, guide, and icons are cached for offline use. Updates are picked up when the browser fetches the new shell.",
+    ]],
+    ["Troubleshooting", [
+      "No sound: press Start again, check device volume and silent mode, and confirm completion sound is enabled in Settings.",
+      "No notification: confirm completion notifications are enabled and the browser or installed app has notification permission in system settings.",
+      "Timer looks wrong after travel: statistics use the local calendar; a running phase keeps its saved deadline and catches up on return.",
+      "Data missing after clearing browser data: import your most recent JSON backup from Settings.",
+    ]],
+    ["Privacy and license", [
+      "FocusForge stores data locally, uses no tracking, ads, accounts, or runtime dependencies, and renders task text without HTML injection.",
+      "Proprietary A.R.J License. All rights reserved. See LICENSE in the repository.",
+      "A.R.J",
+    ]],
+  ];
+
+  let backdrop = null;
+  let lastFocus = null;
+  let suppressPopState = false;
+
+  function focusableIn(container) {
+    return [...container.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.hidden && el.offsetParent !== null);
+  }
+  function onKey(event) {
+    if (!backdrop) return;
+    if (event.key === "Escape") { event.preventDefault(); close(); return; }
+    if (event.key === "Tab") {
+      const focusable = focusableIn(backdrop);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+  }
+  function onPopState() {
+    if (suppressPopState) { suppressPopState = false; return; }
+    if (backdrop) close({ fromPopState: true });
+  }
+  function close({ fromPopState = false } = {}) {
+    if (!backdrop) return;
+    backdrop.remove();
+    backdrop = null;
+    document.removeEventListener("keydown", onKey);
+    window.removeEventListener("popstate", onPopState);
+    if (!fromPopState) {
+      try {
+        if (window.history.state && window.history.state.focusforgeOverlay === "guide") {
+          suppressPopState = true;
+          window.history.back();
+        }
+      } catch { suppressPopState = false; }
+    }
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    lastFocus = null;
+  }
+  function open() {
+    if (backdrop) return;
+    lastFocus = document.activeElement;
+    backdrop = document.createElement("div");
+    backdrop.className = "arj-guide-backdrop";
+
+    const panel = document.createElement("section");
+    panel.className = "arj-guide-panel";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", "Complete user guide");
+
+    const head = document.createElement("div");
+    head.className = "arj-guide-head";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.textContent = "← Back";
+    back.addEventListener("click", () => close());
+    const title = document.createElement("strong");
+    title.textContent = "Complete Guide";
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.textContent = "Close ✕";
+    closeButton.addEventListener("click", () => close());
+    head.append(back, title, closeButton);
+
+    const body = document.createElement("div");
+    body.className = "arj-guide-body";
+    const intro = document.createElement("p");
+    intro.textContent = "FocusForge is a Pomodoro timer and task tracker by A.R.J.";
+    body.appendChild(intro);
+    for (const [heading, paragraphs] of SECTIONS) {
+      const h = document.createElement("h3");
+      h.textContent = heading;
+      body.appendChild(h);
+      for (const text of paragraphs) {
+        const p = document.createElement("p");
+        p.textContent = text;
+        body.appendChild(p);
+      }
+    }
+
+    panel.append(head, body);
+    backdrop.appendChild(panel);
+    backdrop.addEventListener("click", (event) => { if (event.target === backdrop) close(); });
+    document.body.appendChild(backdrop);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("popstate", onPopState);
+    try {
+      if (!window.history.state || window.history.state.focusforgeOverlay !== "guide") {
+        window.history.pushState({ focusforgeOverlay: "guide" }, "", window.location.href);
+      }
+    } catch { /* History is progressive enhancement. */ }
+    closeButton.focus();
+  }
+
+  window.addEventListener("focusforge:open-guide", open);
 })();

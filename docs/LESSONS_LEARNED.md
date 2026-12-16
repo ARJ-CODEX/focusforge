@@ -71,3 +71,14 @@ This note records audit findings, decisions, fixes, and reusable rules for futur
 - Keep the complete guide both in GitHub (`GUIDE.md`) and inside the app.
 - Give each app a distinct menu/animation character when needed so apps do not feel repetitive.
 - Record approved rules and lessons learned, then reuse them in later apps.
+
+## Deep audit additions — 2026-12-16
+
+11. **Declared metadata must match real files.** A manifest that points PNG sizes at an SVG, and a precache list missing a loaded script, both pass casual inspection and fail only at install/offline time. Test declarations against the filesystem and file headers.
+12. **An SVG wrapper around a raster is not a vector icon.** Check for embedded `data:image` payloads; regenerate every format from the flat vector master and verify launcher masks and small sizes.
+13. **Cycle state is not a daily total.** Cadence counters need their own persisted field with explicit reset points; deriving them from today's totals breaks at midnight and after manual navigation.
+14. **Bounded loops need a terminal state.** A catch-up bound that leaves the timer still expired creates a spin/credit loop; truncation must land in a defined paused state.
+15. **Migration must never destroy the only copy.** Validate before copying, and preserve corrupt legacy values for recovery instead of deleting them.
+16. **Silent failure is data loss.** Quota errors, invalid form values, unsaved settings, and destructive navigation all need visible feedback or confirmation — but only when something would actually be lost.
+17. **Best-effort platform APIs need bounds.** `serviceWorker.ready` can hang forever; race it with a timeout. Disconnect audio nodes, suspend on page hide, and clear undo timers so nothing outlives its purpose.
+18. **History must be designed, not accumulated.** Daily counters roll over into a bounded, sanitized history record; weekly views merge today from the authoritative counters.

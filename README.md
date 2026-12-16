@@ -19,17 +19,20 @@
 
 ## Features
 
-- Pomodoro focus, short-break, and long-break phases with automatic transitions
-- Persistent running and paused timer state across reloads and background tabs
-- Catch-up after the page returns, without letting sound or notification failures block completion
-- Task tracker with a pinned current task and full keyboard operation
-- Local-calendar daily sessions, focus minutes, and day streak
+- Pomodoro focus, short-break, and long-break phases with automatic transitions and a visible session-cycle indicator
+- Persistent running and paused timer state across reloads, background tabs, and back/forward-cache restores
+- Bounded catch-up after the page returns, without letting sound or notification failures block completion
+- Confirmation before discarding a phase with progress or unsaved settings changes
+- Task tracker with a pinned current task, delete/clear-completed undo, and full keyboard operation
+- Local-calendar daily sessions, focus minutes, day streak, and a free 7-day focus history chart
+- JSON export, validated import, and clear-all-data controls; a warning appears if browser storage is unavailable or full
 - Dark and light themes; first visit follows the system preference, then the chosen theme is saved
-- Chime and service-worker notifications where the browser supports them
-- Clear menu, Back, and Close navigation, including Escape and browser Back for overlays
+- Optional completion chime, vibration, and service-worker notifications where the browser supports them
+- Clear menu, Back, and Close navigation, including Escape and browser Back for overlays and dialogs
+- Complete user guide inside the app and in [GUIDE.md](GUIDE.md)
 - Branded PNG statistics share card
-- Installable/offline-ready PWA shell after the first successful load over HTTPS or localhost
-- Responsive, touch-friendly controls and reduced-motion support
+- Installable/offline-ready PWA shell (including the guide and all icon formats) after the first successful load over HTTPS or localhost
+- Responsive, touch-friendly controls, strict Content Security Policy, and reduced-motion support
 
 ## Getting Started
 
@@ -52,7 +55,8 @@ Shortcuts are ignored while typing, while a menu/dialog is open, with modifier k
 | `Space` | Start, pause, or resume |
 | `S` | Skip to the next phase |
 | `R` | Reset the current phase |
-| `Esc` | Close the menu or settings |
+| `G` | Open the complete user guide |
+| `Esc` | Close the menu, guide, or dialog |
 
 ## Tests
 
@@ -61,6 +65,7 @@ The dependency-free Node test suite covers timer catch-up, local dates, streaks,
 ```bash
 node --check core.js
 node --check app.js
+node --check guide.js
 node --check sw.js
 node --test
 ```
@@ -73,10 +78,13 @@ focusforge/
 ├── style.css               # FORGE identity, motion, responsive layout
 ├── core.js                 # Pure timer/date/storage logic
 ├── app.js                  # Browser UI and platform integration
+├── guide.js                # Complete in-app user guide
+├── GUIDE.md                # Complete user guide in the repository
 ├── sw.js                   # Offline shell and notification clicks
 ├── manifest.webmanifest    # PWA metadata
-├── icon.svg                # Glossy FORGE icon
+├── icon.svg                # Flat vector FORGE icon (PNG/ICO formats alongside)
 ├── tests/                  # Node regression tests
+├── docs/RESEARCH.md        # Standards and competitor research, decisions
 ├── docs/LESSONS_LEARNED.md # Reusable audit and engineering lessons
 ├── CHANGELOG.md
 ├── LICENSE
@@ -85,7 +93,7 @@ focusforge/
 
 ## Privacy
 
-FocusForge stores settings, tasks, statistics, theme, and timer state in browser `localStorage` on the user's device. It does not send that data to a server. Clearing site data removes it.
+FocusForge stores settings, tasks, statistics (including up to 366 days of daily history), theme, and timer state in browser `localStorage` on the user's device. It does not send that data to a server. Export a JSON backup from Settings before clearing site data; clearing site data or using Clear all data removes it.
 
 ## License and Branding
 

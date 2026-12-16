@@ -1,8 +1,22 @@
 /* FocusForge service worker: offline shell + persistent notifications. */
 "use strict";
 
-const CACHE = "focusforge-v2";
-const SHELL = ["./", "index.html", "style.css", "core.js", "app.js", "manifest.webmanifest", "icon.svg", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png", "./favicon.ico"];
+const CACHE = "focusforge-v3";
+const SHELL = [
+  "./",
+  "index.html",
+  "style.css",
+  "core.js",
+  "app.js",
+  "guide.js",
+  "manifest.webmanifest",
+  "icon.svg",
+  "icon-192.png",
+  "icon-512.png",
+  "icon-maskable-512.png",
+  "apple-touch-icon.png",
+  "favicon.ico",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -16,6 +30,12 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function cachePut(request, response) {
+  if (!response || !response.ok || response.type !== "basic") return Promise.resolve();
+  const copy = response.clone();
+  return caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -27,13 +47,16 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put("index.html", copy));
-          }
+          event.waitUntil(cachePut("index.html", response));
           return response;
         })
-        .catch(() => caches.match("index.html"))
+        .catch(async () => {
+          const cached = await caches.match("index.html");
+          return cached || new Response("FocusForge is offline and the app shell is not cached yet.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
+        })
     );
     return;
   }
@@ -42,12 +65,9 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     caches.match(request).then((cached) => {
       const network = fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
-        }
+        event.waitUntil(cachePut(request, response));
         return response;
-      }).catch(() => cached);
+      }).catch(() => cached || new Response("", { status: 504, statusText: "Offline" }));
       return cached || network;
     })
   );

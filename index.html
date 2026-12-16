@@ -3,13 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="FocusForge — a beautiful, minimalist Pomodoro timer and task tracker. Free, private, and focused. Your data stays on your device." />
-  <title>FocusForge — Pomodoro Timer & Task Tracker</title>
+  <meta name="description" content="FocusForge — a Pomodoro timer and task tracker by A.R.J. Free, private, and focused. Your data stays on your device." />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'" />
+  <title>FocusForge — Pomodoro Timer &amp; Task Tracker</title>
   <meta name="theme-color" content="#0A0A0C" />
-  <link rel="icon" href="icon.svg" sizes="any" />
+  <link rel="icon" href="favicon.ico" sizes="16x16 24x24 32x32 48x48" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon.svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -18,19 +20,24 @@
 
     <!-- ======= Header ======= -->
     <header class="header">
-      <a class="brand" href="./" aria-label="FocusForge home">
-        <span class="brand-icon">⚡</span>
+      <a class="brand" href="./" id="brand-home" aria-label="FocusForge home">
+        <span class="brand-icon" aria-hidden="true">⚡</span>
         <span class="brand-name">Focus<span class="brand-accent">Forge</span></span>
       </a>
       <div class="header-actions">
-        <button id="menu-btn" class="icon-btn" title="Menu" aria-label="Open menu" aria-haspopup="true" aria-expanded="false" aria-controls="app-menu">☰</button>
-        <button id="share-btn" class="icon-btn" title="Share your stats (PNG card)" aria-label="Share your stats">📸</button>
-        <button id="settings-btn" class="icon-btn" title="Settings" aria-label="Open settings">⚙️</button>
-        <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle light or dark theme">
-          <span id="theme-icon">☀️</span>
+        <button id="menu-btn" class="icon-btn" type="button" title="Menu" aria-label="Open menu" aria-haspopup="true" aria-expanded="false" aria-controls="app-menu"><span aria-hidden="true">☰</span></button>
+        <button id="guide-btn" class="icon-btn" type="button" title="Complete user guide (G)" aria-label="Open complete user guide"><span aria-hidden="true">📖</span></button>
+        <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Open settings"><span aria-hidden="true">⚙️</span></button>
+        <button id="theme-toggle" class="icon-btn" type="button" title="Toggle theme" aria-label="Toggle light or dark theme">
+          <span id="theme-icon" aria-hidden="true">☀️</span>
         </button>
       </div>
     </header>
+
+    <p class="storage-warning" id="storage-warning" role="alert" hidden>
+      <span>Storage is unavailable or full, so changes may not be saved on this device. Export a backup from Settings, then free browser storage.</span>
+      <button type="button" id="storage-warning-close" aria-label="Dismiss storage warning">✕</button>
+    </p>
 
     <nav class="app-menu" id="app-menu" aria-label="FocusForge menu" hidden>
       <div class="menu-header">
@@ -42,31 +49,42 @@
         <button type="button" data-menu-action="timer-card">🍅 Timer</button>
         <button type="button" data-menu-action="tasks-section">✅ Tasks</button>
         <button type="button" data-menu-action="stats-section">📊 Stats</button>
+        <button type="button" data-menu-action="guide">📖 Guide</button>
         <button type="button" data-menu-action="settings">⚙️ Settings</button>
         <button type="button" data-menu-action="share">📸 Share stats</button>
+        <button type="button" data-menu-action="export">⬇ Export data</button>
         <button type="button" data-menu-action="theme">🌗 Theme</button>
       </div>
     </nav>
 
     <!-- ======= Mode Tabs ======= -->
     <nav class="modes" aria-label="Timer modes">
-      <button class="mode-btn active" data-mode="focus" aria-pressed="true">Focus</button>
-      <button class="mode-btn" data-mode="short" aria-pressed="false">Short Break</button>
-      <button class="mode-btn" data-mode="long" aria-pressed="false">Long Break</button>
+      <button class="mode-btn active" type="button" data-mode="focus" aria-pressed="true">Focus</button>
+      <button class="mode-btn" type="button" data-mode="short" aria-pressed="false">Short Break</button>
+      <button class="mode-btn" type="button" data-mode="long" aria-pressed="false">Long Break</button>
     </nav>
 
     <!-- ======= Timer ======= -->
     <section class="timer-card" id="timer-card" aria-label="Pomodoro timer">
       <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progress-fill"></div></div>
       <div class="timer-content">
+        <div class="forge-ring" aria-hidden="true">
+          <svg viewBox="0 0 120 120" focusable="false">
+            <circle class="ring-track" cx="60" cy="60" r="54"></circle>
+            <circle class="ring-fill" id="ring-fill" cx="60" cy="60" r="54"></circle>
+          </svg>
+          <span class="ring-bolt">⚡</span>
+        </div>
         <p class="phase-label" id="phase-label">Ready to focus</p>
-        <p class="time-display" id="time-display">25:00</p>
+        <p class="time-display" id="time-display" role="timer" aria-label="Time remaining">25:00</p>
+        <div class="cycle-dots" id="cycle-dots" role="img" aria-label="Session cycle"></div>
         <p class="active-task" id="active-task" hidden></p>
         <div class="controls">
-          <button class="btn btn-primary" id="start-btn">Start</button>
-          <button class="btn btn-ghost" id="skip-btn" title="Skip to the next phase (S)">Skip</button>
-          <button class="btn btn-ghost" id="reset-btn" title="Reset timer (R)">Reset</button>
+          <button class="btn btn-primary" id="start-btn" type="button">Start</button>
+          <button class="btn btn-ghost" id="skip-btn" type="button" title="Skip to the next phase (S)">Skip</button>
+          <button class="btn btn-ghost" id="reset-btn" type="button" title="Reset timer (R)">Reset</button>
         </div>
+        <div class="sr-only" id="timer-progress" role="progressbar" aria-label="Phase progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
       </div>
     </section>
 
@@ -89,21 +107,33 @@
       </form>
       <ul class="task-list" id="task-list"></ul>
       <p class="task-empty" id="task-empty">No tasks yet — add one and start your first session.</p>
+      <div class="task-actions">
+        <button type="button" class="btn btn-ghost btn-small" id="clear-completed" hidden>Clear completed</button>
+      </div>
     </section>
 
     <!-- ======= Stats ======= -->
-    <section class="stats" id="stats-section" aria-label="Today's statistics">
-      <div class="stat-card">
-        <span class="stat-value" id="stat-sessions">0</span>
-        <span class="stat-label">Sessions today</span>
+    <section class="stats-wrap" id="stats-section" aria-label="Statistics">
+      <div class="stats">
+        <div class="stat-card">
+          <span class="stat-value" id="stat-sessions">0</span>
+          <span class="stat-label">Sessions today</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-minutes">0</span>
+          <span class="stat-label">Focus minutes</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-streak">0</span>
+          <span class="stat-label">Day streak</span>
+        </div>
       </div>
-      <div class="stat-card">
-        <span class="stat-value" id="stat-minutes">0</span>
-        <span class="stat-label">Focus minutes</span>
-      </div>
-      <div class="stat-card">
-        <span class="stat-value" id="stat-streak">0</span>
-        <span class="stat-label">Day streak</span>
+      <div class="week-card">
+        <div class="week-header">
+          <h2>Last 7 days</h2>
+          <span id="week-total">0 focus minutes</span>
+        </div>
+        <div class="week-bars" id="week-bars" role="img" aria-label="Focus minutes for the last seven days"></div>
       </div>
     </section>
 
@@ -111,7 +141,8 @@
       <p>
         By A.R.J
         · Data stays on your device ·
-        <a href="https://github.com/ARJ-CODEX/focusforge" target="_blank" rel="noopener">Source code</a>
+        <button type="button" class="footer-guide" id="footer-guide">Guide</button> ·
+        <a href="https://github.com/ARJ-CODEX/focusforge" target="_blank" rel="noopener noreferrer">Source code</a>
       </p>
     </footer>
 
@@ -128,34 +159,61 @@
 
       <div class="settings-grid">
         <label>Focus minutes
-          <input type="number" id="set-focus" min="1" max="90" />
+          <input type="number" id="set-focus" min="1" max="90" step="1" inputmode="numeric" />
         </label>
         <label>Short break (min)
-          <input type="number" id="set-short" min="1" max="30" />
+          <input type="number" id="set-short" min="1" max="30" step="1" inputmode="numeric" />
         </label>
         <label>Long break (min)
-          <input type="number" id="set-long" min="1" max="60" />
+          <input type="number" id="set-long" min="1" max="60" step="1" inputmode="numeric" />
         </label>
         <label>Long break every (sessions)
-          <input type="number" id="set-cycle" min="2" max="8" />
+          <input type="number" id="set-cycle" min="2" max="8" step="1" inputmode="numeric" />
         </label>
       </div>
+      <p class="settings-error" id="settings-error" role="alert" hidden></p>
 
       <div class="settings-toggles">
         <div class="switch-row">
-          <span>Auto-start breaks</span>
+          <label for="set-autobreak">Auto-start breaks</label>
           <label class="switch">
             <input type="checkbox" id="set-autobreak" />
             <span class="switch-slider"></span>
           </label>
         </div>
         <div class="switch-row">
-          <span>Auto-start next focus session</span>
+          <label for="set-autofocus">Auto-start next focus session</label>
           <label class="switch">
             <input type="checkbox" id="set-autofocus" />
             <span class="switch-slider"></span>
           </label>
         </div>
+        <div class="switch-row">
+          <label for="set-sound">Completion sound and vibration</label>
+          <label class="switch">
+            <input type="checkbox" id="set-sound" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+        <div class="switch-row">
+          <label for="set-notifications">Completion notifications</label>
+          <label class="switch">
+            <input type="checkbox" id="set-notifications" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="data-actions">
+        <h3>Your data</h3>
+        <p>Export a JSON backup, import one on another device, or remove all FocusForge data from this browser.</p>
+        <div class="data-buttons">
+          <button class="btn btn-ghost btn-small" id="export-btn" type="button">Export</button>
+          <button class="btn btn-ghost btn-small" id="import-btn" type="button">Import</button>
+          <button class="btn btn-ghost btn-small danger" id="clear-data-btn" type="button">Clear all data</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden />
+        </div>
+        <p class="settings-error" id="data-error" role="alert" hidden></p>
       </div>
 
       <div class="modal-actions">
@@ -163,6 +221,28 @@
         <button class="btn btn-primary btn-small" id="settings-save" type="button">Save</button>
       </div>
     </div>
+  </div>
+
+  <!-- ======= Confirm Modal ======= -->
+  <div class="modal-overlay confirm-overlay" id="confirm-modal" hidden>
+    <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+      <div class="modal-header">
+        <button class="menu-back" id="confirm-back" type="button">← Back</button>
+        <h2 id="confirm-title">Confirm</h2>
+        <button class="icon-btn" id="confirm-close" type="button" aria-label="Cancel and close">✕</button>
+      </div>
+      <p class="confirm-body" id="confirm-body"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost btn-small" id="confirm-cancel" type="button">Keep editing</button>
+        <button class="btn btn-primary btn-small" id="confirm-ok" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="undo-toast" id="undo-toast" role="status" hidden>
+    <span id="undo-text">Task deleted.</span>
+    <button type="button" id="undo-btn">Undo</button>
+    <button type="button" id="undo-close" aria-label="Dismiss">✕</button>
   </div>
 
   <p class="sr-only" id="live-region" role="status" aria-live="polite"></p>

@@ -27,6 +27,7 @@ test("settings sanitization clamps hostile and malformed values", () => {
   assert.deepEqual(Core.sanitizeSettings(null), Core.DEFAULT_SETTINGS);
   assert.deepEqual(Core.sanitizeSettings({ focusMin: 9999, shortMin: -4, longMin: "x", sessionsBeforeLong: 1, autoStartBreaks: "yes" }), {
     focusMin: 90, shortMin: 1, longMin: 15, sessionsBeforeLong: 2, autoStartBreaks: true, autoStartFocus: false,
+    soundEnabled: true, notificationsEnabled: true,
   });
 });
 
@@ -44,14 +45,20 @@ test("task sanitization drops malformed entries, trims, caps, and dedupes ids", 
 
 test("stats reset on a new local day and stale streaks expire", () => {
   const stats = Core.sanitizeStats({ date: "2026-12-14", sessions: 8, focusMinutes: 200, streak: 9, lastFocusDay: "2026-12-14" }, "2026-12-16");
-  assert.deepEqual(stats, { date: "2026-12-16", sessions: 0, focusMinutes: 0, streak: 0, lastFocusDay: "2026-12-14" });
+  assert.deepEqual(stats, {
+    date: "2026-12-16", sessions: 0, focusMinutes: 0, streak: 0, lastFocusDay: "2026-12-14",
+    cycleSessions: 0, history: { "2026-12-14": { sessions: 8, focusMinutes: 200 } },
+  });
   assert.equal(Core.sanitizeStats({ date: "2026-12-16", streak: 4, lastFocusDay: "2026-12-15" }, "2026-12-16").streak, 4);
 });
 
 test("recording focus credits captured minutes and maintains streak once per day", () => {
   const at = new Date(2026, 11, 16, 10).getTime();
   let stats = Core.recordFocusSession({ date: "2026-12-16", sessions: 0, focusMinutes: 0, streak: 2, lastFocusDay: "2026-12-15" }, 25, at);
-  assert.deepEqual(stats, { date: "2026-12-16", sessions: 1, focusMinutes: 25, streak: 3, lastFocusDay: "2026-12-16" });
+  assert.deepEqual(stats, {
+    date: "2026-12-16", sessions: 1, focusMinutes: 25, streak: 3, lastFocusDay: "2026-12-16",
+    cycleSessions: 1, history: { "2026-12-16": { sessions: 1, focusMinutes: 25 } },
+  });
   stats = Core.recordFocusSession(stats, 50, at + 1000);
   assert.equal(stats.sessions, 2);
   assert.equal(stats.focusMinutes, 75);
@@ -68,7 +75,7 @@ test("timer state sanitization bounds remaining time and running deadlines", () 
 
 test("expired focus advances before alerts and records stats", () => {
   const start = new Date(2026, 11, 16, 9).getTime();
-  const state = { mode: "focus", running: true, endTime: start + 1000, remainingMs: 1000, sessionDurationSec: 60, creditedFocusMin: 25 };
+  const state = { mode: "focus", running: true, endTime: start + 1000, remainingMs: 1000, sessionDurationSec: 1500, creditedFocusMin: 25 };
   const result = Core.advanceExpiredTimer(state, Core.DEFAULT_SETTINGS, { date: "2026-12-16", sessions: 0, focusMinutes: 0, streak: 0, lastFocusDay: null }, start + 2000);
   assert.equal(result.changed, true);
   assert.equal(result.completed.length, 1);
