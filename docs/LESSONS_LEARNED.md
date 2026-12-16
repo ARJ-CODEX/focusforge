@@ -65,3 +65,9 @@ This note records audit findings, decisions, fixes, and reusable rules for futur
 - [ ] Offline/PWA behavior tested, including stale-cache behavior
 - [ ] Heavy automated tests plus manual device checks recorded before release
 - Icons are transparent outside the brand frame, with glossy black only inside the frame.
+
+## User guide and distinct experience
+
+- Keep the complete guide both in GitHub (`GUIDE.md`) and inside the app.
+- Give each app a distinct menu/animation character when needed so apps do not feel repetitive.
+- Record approved rules and lessons learned, then reuse them in later apps.
