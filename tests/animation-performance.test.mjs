@@ -15,7 +15,7 @@ test("timer progress and ring are interpolated by rAF, not CSS transitions", () 
   // Ring and bar are written in the same render pass, gated by a sub-pixel
   // progress threshold so long phases do not repaint every frame.
   const render = app.slice(app.indexOf("function render()"), app.indexOf("function renderCycleDots"));
-  assert.match(render, /Math\.abs\(progress - lastProgress\) >= 0\.0001/);
+  assert.match(render, /Math\.abs\(progress - lastProgress\) >= 0\.0005/);
   assert.match(render, /els\.progress\.style\.transform/);
   assert.match(render, /els\.ring\.style\.strokeDashoffset/);
   assert.ok(render.indexOf("scaleX") < render.indexOf("strokeDashoffset"));

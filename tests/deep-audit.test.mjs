@@ -192,7 +192,7 @@ test("icon.svg is a small flat vector with no embedded raster and no white", () 
 
 test("service worker precaches the complete shell including guide and icons", () => {
   const sw = read("sw.js");
-  const shell = sw.match(/const SHELL = \[([\s\S]*?)\];/)[1];
+  const shell = sw; // required + optional precache lists
   for (const file of ["index.html", "style.css", "core.js", "app.js", "guide.js", "manifest.webmanifest",
     "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon.ico"]) {
     assert.ok(shell.includes(`"${file}"`), `precache includes ${file}`);

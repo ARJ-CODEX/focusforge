@@ -4,6 +4,25 @@ All notable changes to FocusForge are recorded here. Dates use the local project
 
 ## Unreleased — 2026-12-16
 
+### MiniMax P0/P1 verification and fixes — 2026-12-16
+
+#### Fixed
+- **Phantom sessions after a long absence (verified: 267 transitions and a fabricated streak after three days with both auto-starts on).** Catch-up is now bounded to at most one full cycle of transitions (two per session in the cycle, at most 16) and only phases ending within four hours of the first expiry; beyond that it truncates to a fresh paused focus phase. Three days away now credits at most four focus sessions and no streak.
+- **Closing an older tab cleared another tab's timer.** Persisted timer state carries `updatedAt`/`ownerId`; hide/close persistence is guarded so a stale tab adopts newer state instead of overwriting it, tabs adopt each other's timer/task/settings/stats/theme changes via `storage` events, and echo writes are suppressed by a fingerprint guard.
+- **Backward clock wiped the streak.** Recording a session while the last-focus day is in the future now counts the session but preserves the earned streak and last-focus day; the future day's counters are adopted again when the clock returns. A running phase's deadline is also capped by its saved remaining time, so moving the clock back cannot grant extra session time.
+- **Corrupt data fell back silently and could be overwritten.** Unreadable JSON and wrong-shape values for settings, tasks, statistics, timer, selected task, entitlement, and theme are preserved under `<key>.corrupt-backup` (first copy wins), named in a visible warning, and only that part starts fresh. Clear all data removes the preserved copies.
+- **Service worker install was all-or-nothing.** The required shell still fails install if it cannot be cached (the previous worker keeps serving), but icons are cached best-effort with `Promise.allSettled`, so one missing icon cannot break installation or offline use. Cache lookups ignore query strings. Cache bumped to `focusforge-v7`.
+- **Overflow at 320/360 px with large fonts.** Verified with real 150%/200% root fonts: the per-task focus badge (`white-space: nowrap`) overflowed, mode tabs broke words mid-syllable, and several grids could force horizontal overflow. Badges wrap, mode tabs wrap to full-width rows via a rem flex basis, grids use `minmax(0, 1fr)`, the time display clamps to viewport width, and the undo toast wraps inside the viewport.
+- **Undo toast expired unseen behind the guide/dialogs.** The undo timer now pauses while the guide, Settings, or a confirm dialog is open and resumes afterwards; the toast stays below the guide layer instead of overlapping it.
+- **Skip had no undo.** Skipping now offers Undo restoring the skipped phase with its remaining time at the skip moment, plus cycle/statistics.
+- **Progress ring/bar paint and battery.** Render writes are throttled to at most ~20 per second with a 0.0005 progress threshold (a 25-minute phase writes the ring only a few times per second), and the infinite bolt pulse animation was removed so no animation keeps the compositor awake while a phase runs.
+- **Notification/sound limits were implied, not stated.** Settings now carries an alert-limits note, and if notifications are blocked/unsupported or sound cannot be unlocked, Start announces that plainly once instead of pretending an alert will arrive.
+
+#### Tests
+- New `tests/minimax-regressions.test.mjs` covering the three-day phantom bound, backward-clock streak/deadline, corrupt-data quarantine, multi-tab guard wiring, skip undo, toast pause, service-worker tolerance, ring throttling, overflow guards, and honest alert limits (85 tests total).
+- Chromium heavy verification: desktop/mobile/360/320 px at 100/150/200% fonts (home, menu, Settings, guide overflow + screenshots), skip undo, toast/guide pause, stale-tab close, storage-event adoption, corrupt-data warning/quarantine, three-day expired timer, backward clock via page clock, offline reload with missing icons, denied-notification honesty, reduced motion, and ring write rate.
+
+
 ### Animation and performance audit — 2026-12-16
 
 #### Fixed

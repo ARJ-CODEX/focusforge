@@ -6,7 +6,7 @@ FocusForge is a Pomodoro timer and task tracker by A.R.J.
 
 Add a task, select it so it appears as the current task, review the timer settings, then press Start.
 
-Use the Focus, Short Break, and Long Break tabs to choose a phase. Switching, skipping, or resetting a phase with progress asks for confirmation first, so a session is never discarded by one accidental tap.
+Use the Focus, Short Break, and Long Break tabs to choose a phase. Switching, skipping, or resetting a phase with progress asks for confirmation first, so a session is never discarded by one accidental tap. Skipping also offers Undo for a few seconds, restoring the skipped phase with the time it had left.
 
 The gold dots under the time show completed focus sessions in the current cycle. After the configured number of sessions, the next break is a long break.
 
@@ -22,13 +22,13 @@ Changing durations in Settings does not change the length or credited minutes of
 
 The progress ring and bar move smoothly while a phase runs. If your system requests reduced motion, FocusForge turns off continuous animation and updates progress once per second instead; menus and dialogs also appear without movement. Changing the system setting takes effect immediately, even mid-session.
 
-After a very long absence with auto-start enabled, catch-up is bounded. FocusForge stops at a fresh paused focus session rather than crediting unbounded sessions.
+After a long absence with auto-start enabled, catch-up is bounded to at most one full cycle of sessions ending within four hours of the first expiry. Time beyond that was unattended, so FocusForge stops at a fresh paused focus session instead of crediting phantom sessions or building a streak from days nobody focused. Returning after three days therefore credits at most one cycle, never hundreds of sessions.
 
 ## Tasks
 
 Add tasks with the input and Add button. Select a task to pin it as the current task; select it again to unpin it.
 
-Use the check button to complete or reopen a task, and the delete button to remove one. Deleting and clearing completed tasks can be undone for a few seconds.
+Use the check button to complete or reopen a task, and the delete button to remove one. Deleting and clearing completed tasks can be undone for a few seconds. The undo message waits while the guide or a dialog is open, so it cannot expire unseen behind them.
 
 The task list holds up to 500 tasks. Task text is stored and displayed as plain text, never as HTML.
 
@@ -40,7 +40,7 @@ Sessions today, focus minutes, and the day streak use your local calendar day, i
 
 The Last 7 days chart shows focus minutes per day from a local history kept for up to 366 days.
 
-A streak continues when you complete a focus session on consecutive local days and resets after a missed day. Clock or timezone changes do not erase an earned streak.
+A streak continues when you complete a focus session on consecutive local days and resets after a missed day. Clock or timezone changes do not erase an earned streak: if the clock moves backwards, sessions still count and the streak is preserved, and a running phase never gains time beyond the remaining time that was saved.
 
 ## Settings
 
@@ -56,7 +56,7 @@ Closing Settings with unsaved changes asks whether to discard them or keep editi
 
 Sound unlocks during the Start tap or click, as browsers require a user gesture before audio can play.
 
-Notification permission is requested only when you press Start and notifications are enabled. Completion is recorded before any sound or notification is attempted, so an alert failure cannot lose a session.
+Notification permission is requested only when you press Start and notifications are enabled. If notifications are unsupported or blocked, FocusForge says so when you start instead of pretending an alert will arrive. Completion is recorded before any sound or notification is attempted, so an alert failure cannot lose a session.
 
 A web app cannot guarantee an alarm while the browser or device is fully closed. If a phase ends while FocusForge is away, it catches up and alerts on return where the platform allows.
 
@@ -72,7 +72,7 @@ Settings, tasks, statistics, theme, timer state, and license check state are sto
 
 Export in Settings or the menu downloads a JSON backup, including per-task focus minutes and session counts. Import validates and sanitizes a backup (including older backups without per-task totals), then asks before replacing current data. Clear all data removes FocusForge data, including license check state, from this browser after confirmation. Exported backups do not include license or entitlement state, and importing a backup does not change it.
 
-If storage is blocked or full, FocusForge shows a warning. Export a backup, then free browser storage so changes can be saved again.
+If storage is blocked or full, FocusForge shows a warning. Export a backup, then free browser storage so changes can be saved again. If saved data is corrupt or in an unreadable shape, FocusForge preserves the original value as a backup copy in the browser, warns you which part could not be read, and starts only that part fresh; it never silently deletes the only copy. Clear all data also removes those preserved copies.
 
 Data from the earlier FocusFlow storage keys is migrated once, without overwriting newer FocusForge data. Corrupt legacy values are left in place for manual recovery instead of being deleted.
 
@@ -80,7 +80,7 @@ Data from the earlier FocusFlow storage keys is migrated once, without overwriti
 
 Serve or open FocusForge over HTTPS (or localhost) and use the browser install or Add to Home Screen action where available.
 
-After the first successful load, the app shell, guide, and icons are cached for offline use. Updates are picked up when the browser fetches the new shell.
+After the first successful load, the app shell, guide, and icons are cached for offline use. A missing icon file cannot break installation or offline use; icons are cached best-effort while the app shell itself is required. Updates are picked up when the browser fetches the new shell.
 
 ## Troubleshooting
 
@@ -90,7 +90,7 @@ Screen still dims: confirm Keep screen awake is enabled in Settings and the stat
 
 No notification: confirm completion notifications are enabled and the browser or installed app has notification permission in system settings.
 
-Timer looks wrong after travel: statistics use the local calendar; a running phase keeps its saved deadline and catches up on return.
+Timer looks wrong after travel: statistics use the local calendar; a running phase keeps its saved deadline and catches up on return. FocusForge can be open in more than one tab: tabs adopt each other's timer, task, and settings changes, and closing an older tab never clears a timer started in another tab.
 
 Data missing after clearing browser data: import your most recent JSON backup from Settings.
 

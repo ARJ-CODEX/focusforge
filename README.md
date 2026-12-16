@@ -23,20 +23,21 @@
 
 - Pomodoro focus, short-break, and long-break phases with automatic transitions and a visible session-cycle indicator
 - Persistent running and paused timer state across reloads, background tabs, and back/forward-cache restores
-- Bounded catch-up after the page returns, without letting sound or notification failures block completion
-- Confirmation before discarding a phase with progress or unsaved settings changes
+- Bounded catch-up after the page returns (at most one cycle of sessions within four hours of the first expiry, so a three-day absence cannot fabricate hundreds of sessions or a streak), without letting sound or notification failures block completion
+- Multi-tab safe: tabs adopt each other's timer/task/settings changes, and closing an older tab never clears a timer started in another tab
+- Confirmation before discarding a phase with progress or unsaved settings changes, plus Undo after skipping a phase
 - Task tracker with a pinned current task, delete/clear-completed undo, full keyboard operation, and per-task focus minutes/session attribution captured at session start (preserved through pause, reload, and catch-up)
 - Optional Screen Wake Lock while a phase runs, with visible held status, release on pause/hide/exit, re-acquire on return, and silent fallback where unsupported
 - Local-calendar daily sessions, focus minutes, day streak, and a free 7-day focus history chart
-- JSON export, validated import, and clear-all-data controls; a warning appears if browser storage is unavailable or full
+- JSON export, validated import, and clear-all-data controls; a warning appears if browser storage is unavailable or full, and corrupt saved data is preserved as a backup copy with a warning instead of being silently dropped
 - Dark and light themes; first visit follows the system preference, then the chosen theme is saved
-- Optional completion chime, vibration, and service-worker notifications where the browser supports them
+- Optional completion chime, vibration, and service-worker notifications where the browser supports them, with honest in-app limits: blocked notifications or un-unlockable sound are stated at Start, and no web app can ring an alarm while the browser or device is fully closed
 - Clear menu, Back, and Close navigation, including Escape and browser Back for overlays and dialogs
 - Complete user guide inside the app and in [GUIDE.md](GUIDE.md)
 - Clear Pro & Support section: current features stay free, planned Pro extras are feature-flagged off, and sponsor/crypto options are disabled placeholders until A.R.J configures them
 - Branded PNG statistics share card
-- Installable/offline-ready PWA shell (including the guide and all icon formats) after the first successful load over HTTPS or localhost
-- Responsive, touch-friendly controls, strict Content Security Policy, and reduced-motion support
+- Installable/offline-ready PWA shell (including the guide and all icon formats) after the first successful load over HTTPS or localhost; a missing icon file cannot break installation or offline use
+- Responsive, touch-friendly controls with no horizontal overflow at 320/360 px even at 150–200% font size, strict Content Security Policy, and reduced-motion support
 
 ## Pro & Support
 

@@ -983,3 +983,90 @@ body[data-mode="focus"] .ring-fill { stroke: #E50914; }
   .menu-back:hover, .task-item:hover, .stat-card:hover,
   .undo-toast button:hover, .arj-guide-head button:hover { transform: none; }
 }
+
+/* ---------- Small screens, large fonts, toast/guide layering ---------- */
+/* No infinite animation while a phase runs: the ring and bar already show
+   progress, and a perpetual pulse keeps the compositor awake for nothing. */
+.timer-card.running .ring-bolt { animation: none; }
+.settings-note {
+  margin-top: 14px; color: var(--text-2); font-size: .9rem; line-height: 1.55;
+  border: 1px solid rgb(201 150 44 / .35); border-radius: 10px;
+  background: rgb(201 150 44 / .08); padding: 10px 12px; overflow-wrap: anywhere;
+}
+.app, .timer-content, .task-card, .pro-card, .week-card, .modal { min-width: 0; max-width: 100%; }
+.brand-name, .phase-label, .stat-label, .week-header h2, .pro-header h2,
+.menu-grid button, .switch-row > label:first-child, .modal-header h2,
+.arj-guide-head strong, .footer, .task-hint, .task-empty, .active-task {
+  overflow-wrap: anywhere; min-width: 0;
+}
+.btn, .menu-back, .mode-btn { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.modes { flex-wrap: wrap; }
+.mode-btn { flex: 1 1 0; min-width: 0; padding-inline: 4px; }
+.time-display { font-size: clamp(2.4rem, 17vw, 4.4rem); max-width: 100%; }
+.phase-label { text-align: center; }
+.controls { max-width: 100%; }
+.controls .btn { flex: 0 1 auto; }
+.task-form { flex-wrap: wrap; }
+.task-input { flex: 1 1 140px; min-width: 0; }
+.task-form .btn { flex: 0 1 auto; }
+.stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stat-card { min-width: 0; }
+.stat-value { overflow-wrap: anywhere; max-width: 100%; }
+.week-bars { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.week-value, .week-label { overflow-wrap: anywhere; max-width: 100%; text-align: center; }
+.menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-grid label { min-width: 0; overflow-wrap: anywhere; }
+.modal-header { flex-wrap: wrap; }
+.switch-row { gap: 12px; }
+.pro-header { flex-wrap: wrap; }
+.plan-badge { overflow-wrap: anywhere; max-width: 100%; text-align: center; }
+.pro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pro-panel, .support-panel, .license-form { min-width: 0; overflow-wrap: anywhere; }
+.storage-warning { flex-wrap: wrap; overflow-wrap: anywhere; }
+.storage-warning span { flex: 1 1 180px; min-width: 0; }
+.data-buttons .btn { flex: 1 1 auto; }
+/* Undo toast: wraps inside the viewport at 320 px with large fonts, sits
+   below the guide layer, and its timer pauses while an overlay is open so
+   it never expires unseen behind the guide or a dialog. */
+.undo-toast {
+  width: min(560px, calc(100vw - 24px));
+  flex-wrap: wrap; justify-content: center;
+  border-radius: 20px; text-align: center;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+.undo-toast #undo-text { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+.undo-toast button { flex: 0 1 auto; }
+.arj-guide-backdrop { padding: 12px; }
+.arj-guide-panel { max-height: min(90dvh, 900px); overflow-wrap: anywhere; }
+.arj-guide-head { flex-wrap: wrap; }
+.arj-guide-head button { flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .pro-grid { grid-template-columns: minmax(0, 1fr); }
+  body { padding-inline: 10px; }
+  .timer-card { padding-inline: 10px; }
+  .task-card, .pro-card, .week-card { padding: 14px; }
+  .modal-overlay { padding: 10px; }
+  .modal { padding: 16px; }
+}
+@media (max-width: 360px) {
+  .brand { flex: 1 1 auto; }
+  .header-actions { flex: 0 1 auto; }
+  .btn { padding-inline: 16px; }
+  .stats { gap: 6px; }
+  .stat-card { padding-inline: 4px; }
+  .week-bars { gap: 4px; }
+  .arj-guide-panel { padding: 14px; }
+  .arj-guide-head { top: -14px; }
+}
+.task-focus { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.task-select { overflow-wrap: anywhere; }
+/* Break words only when a word itself cannot fit; never mid-word for balance. */
+.btn, .menu-back, .mode-btn { overflow-wrap: break-word; }
+/* Mode tabs wrap to full-width rows when large fonts leave no room for
+   three columns, instead of breaking words mid-syllable. The rem basis
+   scales with the user's font size, so this adapts automatically. */
+.mode-btn { flex: 1 1 5.2rem; }
+.app { max-width: min(520px, 100%); }

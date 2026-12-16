@@ -31,6 +31,18 @@ let confirmCallback = null;
 let confirmFocusReturn = null;
 let undoState = null;
 let undoTimerId = null;
+let undoRemainingMs = 0;
+let undoDeadline = 0;
+let undoSuspended = false;
+let alertLimitAnnounced = false;
+// Multi-tab identity and sync baseline. Every persisted timer state carries
+// updatedAt + ownerId; a tab only overwrites storage it knows is current,
+// and adopts newer state written by another tab instead of clobbering it
+// when this (older) tab hides or closes.
+const tabId = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let timerSyncUpdatedAt = 0;
+let lastPersistedTimerFingerprint = null;
+const corruptLabels = [];
 let entitlement = Core.sanitizeEntitlementState(null);
 
 const $ = (id) => document.getElementById(id);
@@ -68,16 +80,58 @@ function announce(message) {
   els.live.textContent = "";
   window.requestAnimationFrame(() => { els.live.textContent = message; });
 }
+function showStorageWarning(message) {
+  if (els.storageWarning) {
+    const text = $("storage-warning-text");
+    if (text && message) text.textContent = message;
+    els.storageWarning.hidden = false;
+  }
+  if (message) announce(message);
+}
 function noteStorageResult(ok) {
   if (ok || storageWarningShown) return ok;
   storageWarningShown = true;
-  if (els.storageWarning) els.storageWarning.hidden = false;
-  announce("Storage is unavailable or full. Changes may not be saved on this device.");
+  showStorageWarning("Storage is unavailable or full. Changes may not be saved on this device.");
   return ok;
 }
-function persistTimer() {
+function timerFingerprint(state) {
+  // remainingMs is derived from endTime while running, and updatedAt /
+  // ownerId change on every write; none of them signal a real change.
+  const { remainingMs, updatedAt, ownerId, ...rest } = state;
+  return JSON.stringify(state.running ? rest : { ...rest, remainingMs });
+}
+function readStoredTimer() {
+  const raw = storage.get(KEYS.timer);
+  if (raw === null) return null;
+  try { return Core.sanitizeTimerState(JSON.parse(raw), settings); } catch { return null; }
+}
+function persistTimer({ guardStale = false, force = false } = {}) {
+  if (guardStale) {
+    // Hide/close path: if another tab wrote newer timer state since this
+    // tab last synced, adopt it silently instead of overwriting it with
+    // this tab's stale copy. If the key was cleared elsewhere, do not
+    // resurrect it from a closing tab.
+    const storedRaw = storage.get(KEYS.timer);
+    if (storedRaw === null && timerSyncUpdatedAt > 0) return true;
+    const stored = readStoredTimer();
+    if (stored && stored.updatedAt > timerSyncUpdatedAt && stored.ownerId !== tabId) {
+      timerState = stored;
+      timerSyncUpdatedAt = stored.updatedAt;
+      lastPersistedTimerFingerprint = timerFingerprint(stored);
+      return true;
+    }
+  }
   timerState.remainingMs = Core.remainingMsAt(timerState);
-  return noteStorageResult(storage.setJSON(KEYS.timer, timerState));
+  const fingerprint = timerFingerprint(timerState);
+  if (!force && fingerprint === lastPersistedTimerFingerprint) return true;
+  timerState.updatedAt = Math.max(Date.now(), timerSyncUpdatedAt + 1);
+  timerState.ownerId = tabId;
+  const ok = storage.setJSON(KEYS.timer, timerState);
+  if (ok) {
+    timerSyncUpdatedAt = timerState.updatedAt;
+    lastPersistedTimerFingerprint = fingerprint;
+  }
+  return noteStorageResult(ok);
 }
 function persistTasks() {
   const a = storage.setJSON(KEYS.tasks, tasks);
@@ -119,15 +173,40 @@ function renderProSupport() {
   }
 }
 
+function readStoredJSON(key, fallback, label, isValidShape) {
+  let corrupt = false;
+  const value = storage.getJSON(key, fallback, () => { corrupt = true; });
+  if (!corrupt && storage.get(key) !== null && typeof isValidShape === "function" && !isValidShape(value)) {
+    corrupt = true; // Valid JSON, wrong shape: still not data we may silently drop.
+  }
+  if (corrupt) {
+    // Preserve the raw value under a quarantine key before any fallback
+    // write can overwrite the only copy, and tell the user plainly.
+    Core.quarantineCorruptValue(window.localStorage, key);
+    if (!corruptLabels.includes(label)) corruptLabels.push(label);
+    return fallback;
+  }
+  return value;
+}
+const isPlainObjectValue = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function loadState() {
   Core.migrateLegacyStorage(window.localStorage);
-  settings = Core.sanitizeSettings(storage.getJSON(KEYS.settings, {}));
-  tasks = Core.sanitizeTasks(storage.getJSON(KEYS.tasks, []));
-  const selected = storage.getJSON(KEYS.selectedTask, null);
+  settings = Core.sanitizeSettings(readStoredJSON(KEYS.settings, {}, "settings", isPlainObjectValue));
+  tasks = Core.sanitizeTasks(readStoredJSON(KEYS.tasks, [], "tasks", Array.isArray));
+  const selected = readStoredJSON(KEYS.selectedTask, null, "selected task", (v) => typeof v === "string" || v === null);
   selectedTaskId = tasks.some((t) => t.id === selected && !t.done) ? selected : (tasks.find((t) => !t.done)?.id ?? null);
-  stats = Core.sanitizeStats(storage.getJSON(KEYS.stats, {}));
-  entitlement = Core.sanitizeEntitlementState(storage.getJSON(KEYS.entitlement, null));
-  const restored = Core.sanitizeTimerState(storage.getJSON(KEYS.timer, null), settings);
+  stats = Core.sanitizeStats(readStoredJSON(KEYS.stats, {}, "statistics", isPlainObjectValue));
+  entitlement = Core.sanitizeEntitlementState(readStoredJSON(KEYS.entitlement, null, "license check state", (v) => v === null || isPlainObjectValue(v)));
+  const restored = Core.sanitizeTimerState(readStoredJSON(KEYS.timer, null, "timer", (v) => v === null || isPlainObjectValue(v)), settings);
+  if (restored) {
+    timerSyncUpdatedAt = restored.updatedAt || 0;
+    lastPersistedTimerFingerprint = timerFingerprint(restored);
+  }
+  const storedTheme = storage.get(KEYS.theme);
+  if (storedTheme !== null && storedTheme !== "dark" && storedTheme !== "light") {
+    Core.quarantineCorruptValue(window.localStorage, KEYS.theme);
+    if (!corruptLabels.includes("theme")) corruptLabels.push("theme");
+  }
   timerState = restored || Core.freshTimerState("focus", settings);
   const advanced = Core.advanceExpiredTimer(timerState, settings, stats, Date.now());
   if (advanced.changed) {
@@ -139,6 +218,12 @@ function loadState() {
     window.setTimeout(() => announce("Your timer finished while you were away. FocusForge has caught up."), 0);
   }
   persistTimer();
+  if (corruptLabels.length) {
+    storageWarningShown = true;
+    showStorageWarning(
+      `Some saved FocusForge data (${corruptLabels.join(", ")}) could not be read and was preserved as a backup copy in this browser instead of being deleted. FocusForge started those parts fresh; export a backup from Settings once you have checked your data.`,
+    );
+  }
 }
 
 function syncModeButtons() {
@@ -169,10 +254,18 @@ function stopInterval() {
 // 60 fps. The 250 ms interval remains only as the expiry detector (it also
 // covers hidden-tab throttling via the visibility catch-up). With reduced
 // motion there is no loop at all: progress steps once per second instead.
+let lastRenderAt = 0;
 function renderLoop(timestamp) {
   renderFrame = null;
   if (!timerState.running || document.hidden || reducedMotion()) return;
-  render();
+  // At most ~20 progress writes per second: sub-pixel steps on the ring and
+  // bar even for a 1-minute phase, without repainting at display rate for a
+  // 25-minute phase. The displayed second still updates on time because
+  // 50 ms granularity is far below one second.
+  if (typeof timestamp !== "number" || timestamp - lastRenderAt >= 50) {
+    lastRenderAt = typeof timestamp === "number" ? timestamp : 0;
+    render();
+  }
   // A synchronous rAF polyfill without a timestamp would recurse forever;
   // render that single frame and let the interval drive further updates.
   if (typeof timestamp === "number") {
@@ -215,11 +308,12 @@ function render() {
     document.title = `${Core.formatTime(seconds)} · ${timerState.mode === "focus" ? "FocusForge" : "Break — FocusForge"}`;
     if (els.timerProgress) els.timerProgress.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
   }
-  // Ring and bar move together. 0.0001 of progress is well under one pixel
-  // on both, so writes stay sub-pixel smooth without repainting every frame
-  // of a long phase. Reduced motion writes only on the second change.
+  // Ring and bar move together. 0.0005 of progress is a fraction of a pixel
+  // on both (ring circumference 339 units, bar under 520 px), so writes
+  // stay smooth without repainting the ring's stroke every frame of a long
+  // phase. Reduced motion writes only on the second change.
   const progressMoved = lastProgress === null
-    || (!reducedMotion() && Math.abs(progress - lastProgress) >= 0.0001);
+    || (!reducedMotion() && Math.abs(progress - lastProgress) >= 0.0005);
   if (secondChanged || progressMoved) {
     lastProgress = progress;
     // Transform-only progress keeps animation on the compositor.
@@ -333,26 +427,38 @@ function requestSetMode(mode, announceMessage = "") {
 function unlockAudio() {
   try {
     const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtor) return;
+    if (!AudioCtor) return false;
     audioCtx = audioCtx || new AudioCtor();
     if (audioCtx.state === "suspended") {
       const result = audioCtx.resume();
       if (result && typeof result.catch === "function") result.catch(() => {});
     }
-  } catch { /* Audio is an enhancement, never a blocker. */ }
+    return audioCtx.state === "running";
+  } catch { return false; /* Audio is an enhancement, never a blocker. */ }
 }
+// Returns a plain-language alert limit when alerts cannot arrive, so the
+// caller can state it once instead of pretending an alert will come. A web
+// app cannot ring an alarm while the browser/device is fully closed.
 function requestNotifications() {
   try {
-    if (!settings.notificationsEnabled) return;
-    if (!("Notification" in window) || Notification.permission !== "default") return;
+    if (!settings.notificationsEnabled) return "";
+    if (!("Notification" in window) || Notification.permission === "denied") {
+      return "Notifications are unavailable or blocked in this browser, so FocusForge cannot alert you when a phase ends. The timer still records completion and catches up when you return.";
+    }
+    if (Notification.permission !== "default") return "";
     const result = Notification.requestPermission();
     if (result && typeof result.catch === "function") result.catch(() => {});
-  } catch { /* Permission prompts must never block the timer. */ }
+    return "";
+  } catch { return ""; /* Permission prompts must never block the timer. */ }
 }
 function startTimer() {
   if (timerState.running) return;
-  if (settings.soundEnabled) unlockAudio();
-  requestNotifications();
+  const soundReady = settings.soundEnabled ? unlockAudio() : true;
+  const notificationLimit = requestNotifications();
+  const alertLimit = notificationLimit
+    || (settings.soundEnabled && !soundReady
+      ? "Sound could not be unlocked in this browser, so the completion chime may not play. The timer still records completion and catches up when you return."
+      : "");
   const remainingMs = Core.remainingMsAt(timerState);
   if (remainingMs <= 0) timerState = Core.freshTimerState(timerState.mode, settings);
   // Capture attribution when a focus phase first starts. Resuming after a
@@ -365,7 +471,13 @@ function startTimer() {
   timerState.started = true;
   timerState.endTime = Date.now() + Core.remainingMsAt(timerState);
   timerState.remainingMs = Core.remainingMsAt(timerState);
-  applyTimerState({ announceMessage: timerState.mode === "focus" ? "Focus session started." : "Break started." });
+  const startedMessage = timerState.mode === "focus" ? "Focus session started." : "Break started.";
+  if (alertLimit && !alertLimitAnnounced) {
+    alertLimitAnnounced = true;
+    applyTimerState({ announceMessage: `${startedMessage} ${alertLimit}` });
+  } else {
+    applyTimerState({ announceMessage: startedMessage });
+  }
 }
 function pauseTimer() {
   if (!timerState.running) return;
@@ -444,17 +556,47 @@ function toggleTask(id) {
   if (task.done && selectedTaskId === id) selectedTaskId = tasks.find((t) => !t.done)?.id ?? null;
   persistTasks(); renderTasks(); renderActiveTask();
 }
+function overlayOpen() {
+  return Boolean(
+    (els.settingsModal && !els.settingsModal.hidden)
+    || (els.confirmModal && !els.confirmModal.hidden)
+    || (typeof document.querySelector === "function" && document.querySelector(".arj-guide-backdrop")),
+  );
+}
+function armUndoTimer() {
+  if (undoTimerId !== null) window.clearTimeout(undoTimerId);
+  undoTimerId = null;
+  if (!undoState || undoSuspended) return;
+  undoDeadline = Date.now() + undoRemainingMs;
+  undoTimerId = window.setTimeout(hideUndo, undoRemainingMs);
+}
+function suspendUndo() {
+  if (!undoState || undoSuspended) return;
+  undoSuspended = true;
+  undoRemainingMs = Math.max(1000, undoDeadline - Date.now());
+  if (undoTimerId !== null) window.clearTimeout(undoTimerId);
+  undoTimerId = null;
+}
+function resumeUndo() {
+  if (!undoState || !undoSuspended || overlayOpen()) return;
+  undoSuspended = false;
+  armUndoTimer();
+}
 function showUndo(message, restore) {
   hideUndo();
   undoState = { restore };
+  undoRemainingMs = 8000;
+  undoSuspended = overlayOpen();
   els.undoText.textContent = message;
   els.undoToast.hidden = false;
-  undoTimerId = window.setTimeout(hideUndo, 6000);
+  armUndoTimer();
 }
 function hideUndo() {
   if (undoTimerId !== null) window.clearTimeout(undoTimerId);
   undoTimerId = null;
   undoState = null;
+  undoSuspended = false;
+  undoRemainingMs = 0;
   if (els.undoToast) els.undoToast.hidden = true;
 }
 function deleteTask(id) {
@@ -632,12 +774,14 @@ function openSettings() {
   $("data-error").hidden = true;
   settingsSnapshot = JSON.stringify(readSettingsForm());
   els.settingsModal.hidden = false;
+  suspendUndo();
   pushOverlayHistory("settings");
   window.requestAnimationFrame(() => $("settings-back")?.focus());
 }
 function forceCloseSettings({ fromPopState = false } = {}) {
   if (els.settingsModal.hidden) return;
   els.settingsModal.hidden = true;
+  window.setTimeout(resumeUndo, 0);
   settingsSnapshot = null;
   if (!fromPopState) clearOverlayHistory("settings");
   if (lastFocusReturn && document.contains(lastFocusReturn)) lastFocusReturn.focus();
@@ -691,11 +835,13 @@ function openConfirm({ title, body, okLabel, cancelLabel, onConfirm }) {
   $("confirm-ok").textContent = okLabel;
   $("confirm-cancel").textContent = cancelLabel;
   els.confirmModal.hidden = false;
+  suspendUndo();
   window.requestAnimationFrame(() => $("confirm-cancel")?.focus());
 }
 function closeConfirm(confirmed) {
   if (els.confirmModal.hidden) return;
   els.confirmModal.hidden = true;
+  window.setTimeout(resumeUndo, 0);
   const callback = confirmCallback;
   confirmCallback = null;
   if (confirmed && callback) callback();
@@ -764,8 +910,10 @@ function clearAllData() {
     okLabel: "Clear all data",
     cancelLabel: "Keep my data",
     onConfirm: () => {
-      for (const key of Object.values(KEYS)) storage.remove(key);
+      for (const key of Object.values(KEYS)) { storage.remove(key); storage.remove(`${key}.corrupt-backup`); }
       for (const key of Object.values(Core.LEGACY_KEYS)) storage.remove(key);
+      timerSyncUpdatedAt = 0;
+      lastPersistedTimerFingerprint = null;
       settings = { ...Core.DEFAULT_SETTINGS };
       tasks = [];
       selectedTaskId = null;
@@ -920,14 +1068,23 @@ function scrollToSection(target) {
 }
 function openGuide() {
   closeMenu({ returnFocus: false });
+  suspendUndo(); // The toast must not expire unseen behind the guide.
   window.dispatchEvent(new window.CustomEvent("focusforge:open-guide"));
 }
+window.addEventListener("focusforge:guide-closed", () => window.setTimeout(resumeUndo, 0));
 
 els.start.addEventListener("click", () => timerState.running ? pauseTimer() : startTimer());
 els.skip.addEventListener("click", () => {
   catchUpTimer();
   const target = Core.skipTargetMode(timerState.mode, stats.cycleSessions, settings.sessionsBeforeLong);
   const applySkip = () => {
+    // Snapshot for Undo: restoring resumes the skipped phase with the time
+    // it had left at the skip moment, so undoing neither gains nor loses
+    // session time, and cycle/statistics return to their pre-skip values.
+    const snapshot = {
+      state: { ...timerState, remainingMs: Core.remainingMsAt(timerState) },
+      stats: JSON.parse(JSON.stringify(stats)),
+    };
     if (timerState.mode === "long") {
       stats = { ...stats, cycleSessions: 0 };
       persistStats();
@@ -936,6 +1093,13 @@ els.skip.addEventListener("click", () => {
     // skipping to focus captures the selected task at Start instead.
     setMode(target, target === "focus" ? "Skipped to focus." : "Skipped to break.",
       target === "focus" ? null : timerState.taskId);
+    showUndo("Phase skipped.", () => {
+      stats = Core.sanitizeStats(snapshot.stats);
+      timerState = { ...snapshot.state };
+      if (timerState.running) timerState.endTime = Date.now() + timerState.remainingMs;
+      persistStats();
+      applyTimerState({ announceMessage: "Skip undone. Previous phase restored." });
+    });
   };
   if (timerState.running || timerHasProgress()) {
     confirmDestructive(
@@ -1048,7 +1212,7 @@ window.addEventListener("popstate", () => {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     stopRenderLoop();
-    persistTimer();
+    persistTimer({ guardStale: true, force: true });
     // The browser releases the lock on hide anyway; release explicitly so
     // no sentinel or status indicator outlives the visible page.
     wakeLock.release();
@@ -1064,10 +1228,10 @@ window.addEventListener("pageshow", (event) => {
   catchUpTimer();
   startRenderLoop();
 });
-window.addEventListener("beforeunload", persistTimer);
+window.addEventListener("beforeunload", () => persistTimer({ guardStale: true, force: true }));
 window.addEventListener("pagehide", () => {
   stopRenderLoop();
-  persistTimer();
+  persistTimer({ guardStale: true, force: true });
   wakeLock.release();
   hideUndo();
   if (audioCtx && audioCtx.state === "running") {
@@ -1101,6 +1265,49 @@ document.addEventListener("keydown", (event) => {
   else if (event.key.toLowerCase() === "r") requestSetMode(timerState.mode, "Timer reset.");
   else if (event.key.toLowerCase() === "s") els.skip.click();
   else if (event.key.toLowerCase() === "g") openGuide();
+});
+
+/*
+ * Multi-tab sync: another tab's writes are adopted, never fought. Timer
+ * state is adopted when newer; tasks/settings/stats/theme/entitlement are
+ * re-read and re-rendered. Adopting never writes back (the fingerprint
+ * guard in persistTimer suppresses echo writes), so tabs cannot ping-pong.
+ */
+window.addEventListener("storage", (event) => {
+  if (!event || (event.key !== null && !Object.values(KEYS).includes(event.key))) return;
+  if (event.key === KEYS.timer || event.key === null) {
+    if (event.newValue === null) {
+      // Cleared in another tab: mirror the reset without resurrecting data.
+      timerState = Core.freshTimerState("focus", settings);
+      timerSyncUpdatedAt = 0;
+      lastPersistedTimerFingerprint = timerFingerprint(timerState);
+      applyTimerState();
+    } else {
+      const stored = readStoredTimer();
+      if (stored && stored.updatedAt >= timerSyncUpdatedAt
+        && timerFingerprint(stored) !== timerFingerprint(timerState)) {
+        timerState = stored;
+        timerSyncUpdatedAt = stored.updatedAt;
+        lastPersistedTimerFingerprint = timerFingerprint(stored);
+        applyTimerState();
+      }
+    }
+    if (event.key === KEYS.timer) return;
+  }
+  settings = Core.sanitizeSettings(storage.getJSON(KEYS.settings, settings));
+  tasks = Core.sanitizeTasks(storage.getJSON(KEYS.tasks, tasks));
+  const selected = storage.getJSON(KEYS.selectedTask, selectedTaskId);
+  selectedTaskId = tasks.some((t) => t.id === selected && !t.done) ? selected : (tasks.find((t) => !t.done)?.id ?? null);
+  stats = Core.sanitizeStats(storage.getJSON(KEYS.stats, stats));
+  entitlement = Core.sanitizeEntitlementState(storage.getJSON(KEYS.entitlement, null));
+  applyTheme(preferredTheme(), false);
+  renderTasks();
+  renderActiveTask();
+  renderStats();
+  renderProSupport();
+  syncModeButtons();
+  setPhaseLabel();
+  scheduleRender();
 });
 
 function init() {

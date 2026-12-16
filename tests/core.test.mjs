@@ -100,7 +100,10 @@ test("catch-up chains auto-started phases deterministically and is bounded", () 
   assert.equal(result.completed.length, 6); // focus/break alternating through the boundary
   assert.equal(result.stats.sessions, 3);
   const bounded = Core.advanceExpiredTimer(state, settings, null, start + 365 * 864e5, 25);
-  assert.equal(bounded.completed.length, 25);
+  // Callers cannot raise the anti-phantom bound: one cycle (4 sessions)
+  // of transitions at most, however long the absence.
+  assert.equal(bounded.completed.length, 8);
+  assert.equal(bounded.truncated, true);
 });
 
 test("non-auto-start catch-up stops at the next full phase", () => {

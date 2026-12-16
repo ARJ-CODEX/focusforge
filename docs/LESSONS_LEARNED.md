@@ -135,3 +135,14 @@ This note records audit findings, decisions, fixes, and reusable rules for futur
     headless environments drop frames even on `about:blank`; median frame
     time, write counts per delivered frame, and step size relative to frame
     gaps separate app jank from environment noise.
+
+## MiniMax P0/P1 round — 2026-12-16
+
+- **A transition bound is not a credit bound.** Capping catch-up at 1000 transitions still fabricated 267 sessions and a streak over three unattended days. Bound credited work by both count (one cycle) and wall-clock window (four hours past first expiry), and land in a paused terminal state.
+- **Every tab is a writer.** Persisting on `pagehide`/`beforeunload` without checking freshness lets the oldest tab win. Stamp state with `updatedAt`/`ownerId`, guard hide/close writes, adopt via `storage` events, and suppress echo writes with a fingerprint.
+- **Clock changes are data, not errors.** A future last-focus day must preserve the streak through recording, not just sanitization; a saved remaining time must cap a deadline after a backward jump.
+- **Fallbacks must preserve evidence.** Silently replacing corrupt JSON destroys the only copy on the next write. Quarantine the raw value (first copy wins), warn by name, and start only that part fresh. Wrong-shape JSON is corrupt too.
+- **Optional assets must not fail installation.** Split the precache into a required shell (`addAll`) and best-effort icons (`Promise.allSettled`).
+- **Test large fonts for real.** Injecting `html{font-size}` is blocked by a strict CSP, so earlier large-font checks silently tested normal fonts. Bypass CSP in the test context (or set the browser default font size) and assert element bounding boxes, not just `scrollWidth` — `overflow-x: clip` hides the evidence.
+- **Toasts must not expire unseen.** Pause undo timers while overlays cover them; layering alone (z-index) either overlaps the dialog or hides the toast.
+- **Announce limits where the promise is made.** A blocked-notification warning that is immediately overwritten by the "started" announcement is not honesty; combine them.

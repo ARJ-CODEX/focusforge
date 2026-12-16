@@ -35,7 +35,7 @@
     </header>
 
     <p class="storage-warning" id="storage-warning" role="alert" hidden>
-      <span>Storage is unavailable or full, so changes may not be saved on this device. Export a backup from Settings, then free browser storage.</span>
+      <span id="storage-warning-text">Storage is unavailable or full, so changes may not be saved on this device. Export a backup from Settings, then free browser storage.</span>
       <button type="button" id="storage-warning-close" aria-label="Dismiss storage warning">✕</button>
     </p>
 
@@ -292,6 +292,13 @@
           </label>
         </div>
       </div>
+
+      <p class="settings-note" id="alert-limits">
+        Alerts are best-effort: sound can be silenced by the device, and
+        notifications need browser permission. A web app cannot ring an
+        alarm while the browser or device is fully closed; FocusForge
+        records completion and catches up when you return.
+      </p>
 
       <div class="data-actions">
         <h3>Your data</h3>

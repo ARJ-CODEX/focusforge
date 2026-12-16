@@ -20,6 +20,15 @@
   const MODES = Object.freeze(["focus", "short", "long"]);
   const MODE_MAX_MINUTES = Object.freeze({ focus: 90, short: 30, long: 60 });
   const MAX_TASKS = 500;
+  // Catch-up bounds: after an absence, auto-start chaining may credit at
+  // most one full long-break cycle (2 transitions per session in the cycle,
+  // so at most 16) and only phases ending within four hours of the first
+  // expiry. Anything beyond that is unattended time, not focus: catch-up
+  // truncates to a fresh paused focus phase instead of fabricating days of
+  // sessions and streak. A timer left running for three days therefore
+  // credits at most one cycle, never hundreds of phantom sessions.
+  const MAX_CATCHUP_TRANSITIONS = 16;
+  const MAX_CATCHUP_WINDOW_MS = 4 * 60 * 60 * 1000;
   const MAX_HISTORY_DAYS = 366;
   const STORAGE_KEYS = Object.freeze({
     settings: "focusforge.settings",
@@ -255,7 +264,11 @@
     stats.focusMinutes += credited;
     stats.cycleSessions = Math.min(8, stats.cycleSessions + 1);
     stats.history[completionDay] = { sessions: stats.sessions, focusMinutes: stats.focusMinutes };
-    if (stats.lastFocusDay !== completionDay) {
+    if (stats.lastFocusDay && stats.lastFocusDay > completionDay) {
+      // Clock moved backwards (or timezone travel): the earned streak and
+      // its last-focus day are in the future relative to this completion.
+      // Count the session, but never wipe or rewind the streak.
+    } else if (stats.lastFocusDay !== completionDay) {
       stats.streak = stats.lastFocusDay === shiftDateKey(completionDay, -1) ? stats.streak + 1 : 1;
       stats.lastFocusDay = completionDay;
     }
@@ -304,11 +317,21 @@
     let remainingMs = Number(input.remainingMs);
     if (!Number.isFinite(remainingMs)) remainingMs = sessionDurationSec * 1000;
     remainingMs = Math.min(sessionDurationSec * 1000, Math.max(0, Math.round(remainingMs)));
+    // Backward clock jump: the saved remaining time caps how far the
+    // deadline may lie ahead, so moving the clock back cannot grant a
+    // fresh full session on top of the time already elapsed.
+    if (running && endTime !== null && remainingMs > 0) {
+      endTime = Math.min(endTime, now + remainingMs);
+    }
+    // Multi-tab sync metadata: when this state was written and by which tab.
+    const updatedAtRaw = Number(input.updatedAt);
+    const updatedAt = Number.isFinite(updatedAtRaw) && updatedAtRaw > 0 && updatedAtRaw < 4102444800000 ? updatedAtRaw : 0;
+    const ownerId = cleanText(input.ownerId, 80) || null;
     const started = input.started === true || running || remainingMs < sessionDurationSec * 1000;
     // Task captured for attribution; hostile ids are cleaned like task ids.
     const taskId = cleanText(input.taskId, 80) || null;
-    if (running && !endTime) return { mode, running: false, started, endTime: null, remainingMs, sessionDurationSec, creditedFocusMin, taskId };
-    return { mode, running, started, endTime: running ? endTime : null, remainingMs, sessionDurationSec, creditedFocusMin, taskId };
+    if (running && !endTime) return { mode, running: false, started, endTime: null, remainingMs, sessionDurationSec, creditedFocusMin, taskId, updatedAt, ownerId };
+    return { mode, running, started, endTime: running ? endTime : null, remainingMs, sessionDurationSec, creditedFocusMin, taskId, updatedAt, ownerId };
   }
   function freshTimerState(mode, settings, taskId = null) {
     const sessionDurationSec = durationSeconds(settings, mode);
@@ -321,6 +344,8 @@
       sessionDurationSec,
       creditedFocusMin: mode === "focus" ? sanitizeSettings(settings).focusMin : 0,
       taskId: cleanText(taskId, 80) || null,
+      updatedAt: 0,
+      ownerId: null,
     };
   }
   /*
@@ -331,7 +356,7 @@
    * timer stops at a fresh paused focus phase (truncated: true) instead of
    * crediting unbounded sessions or spinning at 00:00.
    */
-  function advanceExpiredTimer(inputState, inputSettings, inputStats, now = Date.now(), maxTransitions = 1000) {
+  function advanceExpiredTimer(inputState, inputSettings, inputStats, now = Date.now(), maxTransitions = MAX_CATCHUP_TRANSITIONS) {
     const settings = sanitizeSettings(inputSettings);
     let state = sanitizeTimerState(inputState, settings, now);
     let stats = sanitizeStats(inputStats, localDateKey(new Date(now)));
@@ -339,8 +364,14 @@
     if (!state || !state.running || !state.endTime || state.endTime > now) {
       return { state, stats, completed, changed: false, truncated: false };
     }
+    // One cycle of transitions at most, and only within the catch-up
+    // window after the first expiry. Callers may lower the bound, never
+    // raise it past the anti-phantom limits.
+    const cycleBound = Math.min(MAX_CATCHUP_TRANSITIONS, 2 * settings.sessionsBeforeLong);
+    const bound = Math.max(1, Math.min(cycleBound, clampInt(maxTransitions, 1, MAX_CATCHUP_TRANSITIONS, cycleBound)));
+    const windowEnd = state.endTime + MAX_CATCHUP_WINDOW_MS;
     let guard = 0;
-    while (state.running && state.endTime && state.endTime <= now && guard < maxTransitions) {
+    while (state.running && state.endTime && state.endTime <= now && state.endTime <= windowEnd && guard < bound) {
       guard += 1;
       const completedMode = state.mode;
       const completedAt = state.endTime;
@@ -371,6 +402,7 @@
     }
     let truncated = false;
     if (state.running && state.endTime && state.endTime <= now) {
+      // Still expired after the bound/window: the rest was unattended time.
       truncated = true;
       state = freshTimerState("focus", settings);
       stats = { ...stats, cycleSessions: 0 };
@@ -409,15 +441,34 @@
       remove(key) {
         try { if (!storage) return false; storage.removeItem(key); return true; } catch { return false; }
       },
-      getJSON(key, fallback) {
+      getJSON(key, fallback, onCorrupt) {
         const raw = this.get(key);
         if (raw === null) return fallback;
-        try { return JSON.parse(raw); } catch { return fallback; }
+        try { return JSON.parse(raw); } catch {
+          // Never silently discard corrupt data: report it so the caller
+          // can preserve the raw value and warn the user.
+          if (typeof onCorrupt === "function") { try { onCorrupt(key, raw); } catch { /* caller UI only */ } }
+          return fallback;
+        }
       },
       setJSON(key, value) {
         try { return this.set(key, JSON.stringify(value)); } catch { return false; }
       },
     };
+  }
+  /*
+   * Preserve a corrupt stored value under a quarantine key before any
+   * fallback overwrites the original. The first corrupt copy wins, so
+   * repeated boots cannot replace the preserved evidence with newer junk.
+   * Returns true when a preserved copy exists afterwards.
+   */
+  function quarantineCorruptValue(storage, key) {
+    const safe = createSafeStorage(storage);
+    const raw = safe.get(key);
+    if (raw === null) return false;
+    const quarantineKey = `${key}.corrupt-backup`;
+    if (safe.get(quarantineKey) !== null) return true;
+    return safe.set(quarantineKey, raw);
   }
   function isValidLegacyValue(name, value) {
     if (name === "theme") return value === "dark" || value === "light";
@@ -634,12 +685,13 @@
   }
   return {
     DEFAULT_SETTINGS, MODES, STORAGE_KEYS, LEGACY_KEYS, MAX_TASKS, MAX_HISTORY_DAYS,
+    MAX_CATCHUP_TRANSITIONS, MAX_CATCHUP_WINDOW_MS,
     clampInt, cleanText, sanitizeSettings, validateSettingsInput, sanitizeTasks,
     sanitizeStats, sanitizeTimerState,
     localDateKey, parseDateKey, shiftDateKey, normalizeStreak, recordFocusSession,
     weeklyHistory, durationSeconds, nextModeAfterFocus, skipTargetMode, freshTimerState,
     advanceExpiredTimer, remainingMsAt, formatTime, shouldHandleShortcut,
-    createSafeStorage, migrateLegacyStorage, buildExport, parseImport,
+    createSafeStorage, migrateLegacyStorage, quarantineCorruptValue, buildExport, parseImport,
     creditCompletedTasks, createWakeLockController,
     SUPPORT_CONFIG, FEATURE_FLAGS, normalizeLicenseKey, validateLicenseKeyFormat,
     sanitizeEntitlementState, hasFeature, attemptLicenseActivation,

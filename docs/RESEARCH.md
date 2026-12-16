@@ -107,3 +107,26 @@ server:
   phases inherit through the break; manually started phases capture the
   selection at Start. Totals are clamped like all stored data and travel in
   export version 2; version 1 imports remain valid.
+
+## MiniMax P0/P1 additions — 2026-12-16
+
+- Service worker install (MDN, "Using Service Workers" / Cache `addAll`):
+  `cache.addAll` rejects if any single request fails, failing the whole
+  install. Decision: required shell via `addAll`, optional icons via
+  `Promise.allSettled` on individual `cache.add` calls.
+  Source: https://developer.mozilla.org/en-US/docs/Web/API/Cache/addAll
+- Cross-tab state (MDN, `storage` event): the event fires in other tabs of
+  the same origin, never the writer. Decision: adopt newer timer state by
+  `updatedAt`/`ownerId`, guard hide/close writes against stale copies, and
+  suppress echo writes with a content fingerprint.
+  Source: https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event
+- Notifications (MDN, Notifications API): persistent notifications require
+  a service worker registration and granted permission; a web app cannot
+  schedule an alarm that fires while the browser is fully closed.
+  Decision: state the limit in Settings and at Start when permission is
+  denied/unsupported, instead of implying guaranteed alerts.
+  Source: https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API
+- Catch-up crediting decision: unattended auto-start chaining is bounded
+  to one cycle within four hours of first expiry. Competitors that chain
+  indefinitely fabricate sessions/streaks; FocusForge credits only the
+  plausible attended window and pauses.
