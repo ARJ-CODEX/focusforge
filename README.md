@@ -1,5 +1,8 @@
 # ⚡ FocusForge
 
+![App icon](icon.svg)
+
+
 <p align="center">
   <img src="icon.svg" width="112" alt="FocusForge glossy black, gold, and red icon" />
 </p>
