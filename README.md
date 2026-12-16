@@ -92,3 +92,5 @@ FocusForge stores settings, tasks, statistics, theme, and timer state in browser
 FocusForge is published under the **A.R.J Proprietary License**. All rights are reserved by A.R.J. Viewing or downloading the repository does not grant permission to use, copy, modify, redistribute, sell, or rebrand the software. See [LICENSE](LICENSE).
 
 The application icon is transparent outside its brand frame, with glossy black only inside the frame.
+
+**Topics:** `pomodoro`, `focus-timer`, `productivity`, `task-manager`, `offline`, `pwa`, `android`
