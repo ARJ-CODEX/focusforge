@@ -95,7 +95,7 @@ test("corrupt stored data is reported and quarantined, never silently dropped", 
   // App wiring: shape checks, quarantine, and a visible warning.
   const app = read("app.js");
   assert.match(app, /readStoredJSON\(KEYS\.tasks, \[\], "tasks", Array\.isArray\)/);
-  assert.match(app, /quarantineCorruptValue\(window\.localStorage, key\)/);
+  assert.match(app, /quarantineCorruptValue\(rawStorage, key\)/);
   assert.match(app, /preserved as a backup copy/);
   assert.match(read("index.html"), /id="storage-warning-text"/);
 });

@@ -1,7 +1,7 @@
 /* FocusForge service worker: offline shell + persistent notifications. */
 "use strict";
 
-const CACHE = "focusforge-v7";
+const CACHE = "focusforge-v8";
 // Required shell: without these the app cannot run offline, so a failure
 // here fails the install and the previous worker keeps serving.
 // Optional assets (icons): one missing or renamed icon must never break
@@ -38,15 +38,29 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      // Caches are origin-wide, and other A.R.J apps share this origin:
+      // only ever delete FocusForge's own old caches.
+      .then((keys) => Promise.all(keys
+        .filter((key) => key.startsWith("focusforge-") && key !== CACHE)
+        .map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
 
+const SHELL_FILES = new Set([...REQUIRED_SHELL, ...OPTIONAL_SHELL]);
+function isShellRequest(url) {
+  const file = url.pathname.split("/").pop() || "index.html";
+  return SHELL_FILES.has(file);
+}
 function cachePut(request, response) {
   if (!response || !response.ok || response.type !== "basic") return Promise.resolve();
   const copy = response.clone();
   return caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+}
+async function cacheMatch(request) {
+  // Match only inside FocusForge's own cache, never another app's.
+  const cache = await caches.open(CACHE);
+  return cache.match(request, { ignoreSearch: true });
 }
 
 self.addEventListener("fetch", (event) => {
@@ -64,7 +78,7 @@ self.addEventListener("fetch", (event) => {
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match("index.html", { ignoreSearch: true });
+          const cached = await cacheMatch("index.html");
           return cached || new Response("FocusForge is offline and the app shell is not cached yet.", {
             status: 503,
             headers: { "Content-Type": "text/plain; charset=utf-8" },
@@ -74,9 +88,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Only the known shell is cached/served from cache; anything else on
+  // this origin passes through untouched.
+  if (!isShellRequest(url)) return;
   // Stale-while-revalidate for the small static shell.
   event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((cached) => {
+    cacheMatch(request).then((cached) => {
       const network = fetch(request).then((response) => {
         event.waitUntil(cachePut(request, response));
         return response;

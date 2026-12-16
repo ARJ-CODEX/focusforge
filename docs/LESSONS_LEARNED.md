@@ -146,3 +146,19 @@ This note records audit findings, decisions, fixes, and reusable rules for futur
 - **Test large fonts for real.** Injecting `html{font-size}` is blocked by a strict CSP, so earlier large-font checks silently tested normal fonts. Bypass CSP in the test context (or set the browser default font size) and assert element bounding boxes, not just `scrollWidth` — `overflow-x: clip` hides the evidence.
 - **Toasts must not expire unseen.** Pause undo timers while overlays cover them; layering alone (z-index) either overlaps the dialog or hides the toast.
 - **Announce limits where the promise is made.** A blocked-notification warning that is immediately overwritten by the "started" announcement is not honesty; combine them.
+
+## Supplementary multi-tab/storage/history round — 2026-12-16
+
+- **A missing key is a write.** Re-reading storage with the in-memory value as fallback turns another tab's deletion into resurrection. Track the last known raw value per key, adopt removed keys as empty/default before every mutation, and never rewrite a key over a clear.
+- **Undo must merge, not snapshot-restore,** or it clobbers work done in another tab after the delete/clear/skip.
+- **Overlay history is a state machine.** `history.back()` plus `pushState` races: the async traversal eats the new entry and Back leaves the app. Use one overlay entry, `replaceState` for overlay-to-overlay transitions, and give confirmations ownership of it.
+- **Honesty has a latch bug too.** A once-ever storage warning, a Settings dialog that closes on a failed save, and a quarantine claim that ignores quarantine failure all lie by omission. Re-arm warnings per episode and check every persistence result at the promise site.
+- **Caches are origin-wide.** A service worker scoped to one path can still delete sibling apps' caches on activation; prefix-filter deletions and match only inside your own cache.
+- **Measure touch targets settled,** not mid-entrance-animation; scale transforms briefly shrink 44 px targets in bounding boxes.
+
+## Contributor credit policy
+
+- Verified bug reporters may opt in to public credit by chosen display name and GitHub profile.
+- Never publish contributor credit without both verification and explicit consent; anonymous and pseudonymous reporting must remain available.
+- Keep private data, secrets, and sensitive security details out of public reports and contributor entries.
+- Credit is recognition only and does not change A.R.J ownership, copyright, licensing, payment, or decision authority.

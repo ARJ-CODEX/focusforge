@@ -5,6 +5,7 @@
   "use strict";
 
   const SECTIONS = [
+    ["Download", ["Current version: 1.0.0 (development version on main)", "Official downloads: GitHub Releases: https://github.com/ARJ-CODEX/focusforge/releases", "No GitHub Release has been published for this app yet, so there is no official installer to download from that page today. The link is kept here so the first official release is easy to find.", "Platform availability and install steps:", "| Android — No native APK; installable PWA — Open the official web app linked in this repository, then use the browser menu to install or add it to the home screen. — | Windows — No native installer; installable PWA — Open the official web app linked in this repository, then use the browser install button if offered. — | Linux — No native package; installable PWA — Open the official web app linked in this repository, then use the browser install button if offered. |", "Verify before installing", "- Download only from the official GitHub Releases page above. - When release assets are published, verify the SHA-256 checksum if a checksum file is provided with that release. No checksum is claimed here for an unpublished or older asset. - Android release signing and Windows code signing require owner signing material. Until a release explicitly states otherwise, treat Android builds as debug-signed or unsigned and Windows builds as unsigned; operating-system warnings may appear. - See CHANGELOG.md: CHANGELOG.md for version history and update notes. Back up or export your data before updating when the app provides an export option."]],
     ["Start a focus session", [
       "Add a task, select it so it appears as the current task, review the timer settings, then press Start.",
       "Use the Focus, Short Break, and Long Break tabs to choose a phase. Switching, skipping, or resetting a phase with progress asks for confirmation first, so a session is never discarded by one accidental tap. Skipping also offers Undo for a few seconds, restoring the skipped phase with the time it had left.",
@@ -42,23 +43,23 @@
     ]],
     ["Navigation and keyboard", [
       "Use the menu for Timer, Tasks, Stats, Guide, Settings, Share stats, Export data, Pro & Support, and Theme. Every dialog provides Back and Close controls, Escape closes it, and browser Back closes overlays.",
-      "Shortcuts: Space starts, pauses, or resumes; S skips; R resets; G opens this guide; Escape closes a menu or dialog. Shortcuts are ignored while typing, while a dialog is open, with modifier keys, or when focus is on a button or link.",
+      "Shortcuts: Space starts, pauses, or resumes; S skips; R resets; G opens this guide; Escape closes a menu or dialog. Shortcuts are ignored while typing, while a dialog or this guide is open, with modifier keys, or when focus is on a button or link. Browser Back closes the topmost menu, guide, Settings, or confirmation instead of leaving the app.",
     ]],
     ["Your data: export, import, and clear", [
       "Settings, tasks, statistics, theme, timer state, and license check state are stored only in this browser on this device. A license key itself is never stored. FocusForge has no account and sends no data to a server.",
       "Export in Settings or the menu downloads a JSON backup, including per-task focus minutes and session counts. Import validates and sanitizes a backup, including older backups without per-task totals, then asks before replacing current data. Clear all data removes FocusForge data, including license check state, from this browser after confirmation. Exported backups do not include license or entitlement state, and importing a backup does not change it.",
-      "If storage is blocked or full, FocusForge shows a warning. Export a backup, then free browser storage so changes can be saved again. If saved data is corrupt or in an unreadable shape, FocusForge preserves the original value as a backup copy in the browser, warns you which part could not be read, and starts only that part fresh; it never silently deletes the only copy. Clear all data also removes those preserved copies.",
+      "If storage is blocked or full, FocusForge warns on every failure episode and never claims an unsaved change was saved: Settings stays open, and task or import changes that only exist on screen are announced as unsaved. Export a backup, then free browser storage so changes can be saved again. If saved data is corrupt, in an unreadable shape, or contains individual invalid records, FocusForge isolates the bad part, preserves the original value as a backup copy in the browser, warns you which part could not be read, and starts only that part fresh; it never silently deletes the only copy. If storage is too full to preserve that backup copy, FocusForge says so and refuses to overwrite the original until storage is freed. Clear all data also removes those preserved copies, and if removal itself is blocked it says the data may reappear on reload instead of claiming success.",
       "Data from the earlier FocusFlow storage keys is migrated once, without overwriting newer FocusForge data. Corrupt legacy values are left in place for manual recovery instead of being deleted.",
     ]],
     ["Install and offline use", [
       "Serve or open FocusForge over HTTPS (or localhost) and use the browser install or Add to Home Screen action where available.",
-      "After the first successful load, the app shell, guide, and icons are cached for offline use. A missing icon file cannot break installation or offline use; icons are cached best-effort while the app shell itself is required. Updates are picked up when the browser fetches the new shell.",
+      "After the first successful load, the app shell, guide, and icons are cached for offline use. A missing icon file cannot break installation or offline use; icons are cached best-effort while the app shell itself is required. The service worker only reads and deletes its own FocusForge caches, never another app's cache on the same origin. Updates are picked up when the browser fetches the new shell.",
     ]],
     ["Troubleshooting", [
       "No sound: press Start again, check device volume and silent mode, and confirm completion sound is enabled in Settings.",
       "Screen still dims: confirm Keep screen awake is enabled and the status line is shown while the timer runs. Some browsers and battery-saver modes refuse wake locks; the timer still runs and catches up normally.",
       "No notification: confirm completion notifications are enabled and the browser or installed app has notification permission in system settings.",
-      "Timer looks wrong after travel: statistics use the local calendar; a running phase keeps its saved deadline and catches up on return. FocusForge can be open in more than one tab: tabs adopt each other's timer, task, and settings changes, and closing an older tab never clears a timer started in another tab.",
+      "Timer looks wrong after travel: statistics use the local calendar; a running phase keeps its saved deadline and catches up on return. FocusForge can be open in more than one tab: tabs adopt each other's timer, task, settings, and statistics changes, including deletions, clear-completed, and clear-all, so cleared data is never resurrected by a stale tab; a session credited in one tab is not credited twice, settings saved in another tab are never silently overwritten, and closing an older tab never clears a timer started in another tab.",
       "Data missing after clearing browser data: import your most recent JSON backup from Settings.",
       "License key says format is valid but plan stays Free: that is expected in this build. Activation requires an A.R.J-configured verifier, which is not configured yet; no payment was taken and no Pro entitlement was granted.",
     ]],
@@ -73,6 +74,7 @@
       "Proprietary A.R.J License. All rights reserved. See LICENSE in the repository.",
       "A.R.J",
     ]],
+    ["Bug reports and contributor credit", ["A person who submits a valid bug report that A.R.J verifies may opt in to public credit as a development contributor. With explicit consent, the chosen display name and GitHub profile may be listed in CONTRIBUTORS.md and linked from the README or guide.", "Credit is never added without both verification and consent. Reporters may remain anonymous or use a pseudonym. Do not include passwords, API keys, private files, personal data, or unredacted security details in a public report. Duplicate, spam, self-promotional, abusive, or unverifiable reports are not eligible for credit.", "Contributor credit is recognition only. It does not transfer ownership, copyright, licensing rights, payment rights, or project decision authority. A.R.J remains the owner of this app. A credited contributor may request correction or removal of their public credit. See CONTRIBUTING.md for the reporting and opt-in process."]]
   ];
 
   let backdrop = null;
@@ -166,7 +168,13 @@
     document.addEventListener("keydown", onKey);
     window.addEventListener("popstate", onPopState);
     try {
-      if (!window.history.state || window.history.state.focusforgeOverlay !== "guide") {
+      const current = window.history.state && window.history.state.focusforgeOverlay;
+      if (current && current !== "guide" && typeof window.history.replaceState === "function") {
+        // Menu -> guide transition: replace the single overlay entry
+        // instead of back()+push, which lost the entry and let browser
+        // Back leave the app.
+        window.history.replaceState({ focusforgeOverlay: "guide" }, "", window.location.href);
+      } else if (current !== "guide") {
         window.history.pushState({ focusforgeOverlay: "guide" }, "", window.location.href);
       }
     } catch { /* History is progressive enhancement. */ }

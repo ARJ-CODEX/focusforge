@@ -3,7 +3,11 @@
 "use strict";
 
 const Core = window.FocusForgeCore;
-const storage = Core.createSafeStorage(window.localStorage);
+// Accessing localStorage itself can throw in blocked/opaque contexts; the
+// app must still boot and warn honestly instead of dying on the getter.
+let rawStorage = null;
+try { rawStorage = window.localStorage; } catch { rawStorage = null; }
+const storage = Core.createSafeStorage(rawStorage);
 const KEYS = Core.STORAGE_KEYS;
 const PHASE_LABELS = { focus: "Ready to focus", short: "Short break", long: "Long break" };
 const RING_CIRCUMFERENCE = 2 * Math.PI * 54;
@@ -43,6 +47,18 @@ const tabId = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice
 let timerSyncUpdatedAt = 0;
 let lastPersistedTimerFingerprint = null;
 const corruptLabels = [];
+const unpreservedLabels = [];
+// Keys whose corrupt original could not be quarantined (e.g. storage full).
+// Writes to such a key are refused until quarantine succeeds, so the only
+// copy is never silently overwritten.
+const unpreservedCorruptKeys = new Set();
+// Last raw value this tab knows storage held, per key. Comparing before
+// every mutation lets a stale tab adopt another tab's writes (including
+// deletions and clear-all, where the key is simply gone) instead of
+// clobbering or resurrecting them.
+const lastKnownRaw = {};
+let settingsOpenedRaw = undefined;
+let lastTickAt = 0;
 let entitlement = Core.sanitizeEntitlementState(null);
 
 const $ = (id) => document.getElementById(id);
@@ -88,11 +104,31 @@ function showStorageWarning(message) {
   }
   if (message) announce(message);
 }
-function noteStorageResult(ok) {
-  if (ok || storageWarningShown) return ok;
-  storageWarningShown = true;
-  showStorageWarning("Storage is unavailable or full. Changes may not be saved on this device.");
-  return ok;
+function noteStorageResult(ok, message) {
+  if (ok) { storageWarningShown = false; return true; }
+  // Warn on every failure episode: a success or a dismissal re-arms the
+  // warning, so a later failure is never hidden by an earlier one.
+  if (!storageWarningShown) {
+    storageWarningShown = true;
+    showStorageWarning(message
+      || "Storage is unavailable or full. Changes may not be saved on this device. Export a backup from Settings, then free browser storage.");
+  }
+  return false;
+}
+// Single write path: refuses to overwrite an unpreserved corrupt original,
+// tracks the last known raw value for multi-tab adoption, and reports
+// failure honestly to the caller.
+function persistJSON(key, value) {
+  if (unpreservedCorruptKeys.has(key)) {
+    if (Core.quarantineCorruptValue(rawStorage, key)) unpreservedCorruptKeys.delete(key);
+    else {
+      return noteStorageResult(false,
+        "Storage is full, so FocusForge could not preserve a corrupt saved value or save new changes over it. Export a backup, free browser storage, then try again.");
+    }
+  }
+  const ok = storage.setJSON(key, value);
+  if (ok) lastKnownRaw[key] = storage.get(key);
+  return noteStorageResult(ok);
 }
 function timerFingerprint(state) {
   // remainingMs is derived from endTime while running, and updatedAt /
@@ -126,24 +162,24 @@ function persistTimer({ guardStale = false, force = false } = {}) {
   if (!force && fingerprint === lastPersistedTimerFingerprint) return true;
   timerState.updatedAt = Math.max(Date.now(), timerSyncUpdatedAt + 1);
   timerState.ownerId = tabId;
-  const ok = storage.setJSON(KEYS.timer, timerState);
+  const ok = persistJSON(KEYS.timer, timerState);
   if (ok) {
     timerSyncUpdatedAt = timerState.updatedAt;
     lastPersistedTimerFingerprint = fingerprint;
   }
-  return noteStorageResult(ok);
+  return ok;
 }
 function persistTasks() {
-  const a = storage.setJSON(KEYS.tasks, tasks);
-  const b = storage.setJSON(KEYS.selectedTask, selectedTaskId);
-  return noteStorageResult(a && b);
+  const a = persistJSON(KEYS.tasks, tasks);
+  const b = persistJSON(KEYS.selectedTask, selectedTaskId);
+  return a && b;
 }
-function persistStats() { return noteStorageResult(storage.setJSON(KEYS.stats, stats)); }
-function persistSettings() { return noteStorageResult(storage.setJSON(KEYS.settings, settings)); }
+function persistStats() { return persistJSON(KEYS.stats, stats); }
+function persistSettings() { return persistJSON(KEYS.settings, settings); }
 function persistEntitlement() {
   // Persist only sanitized plan/status metadata. A license key is never stored.
   const { plan, status, verified, source, updatedAt } = entitlement;
-  return noteStorageResult(storage.setJSON(KEYS.entitlement, { plan, status, verified, source, updatedAt }));
+  return persistJSON(KEYS.entitlement, { plan, status, verified, source, updatedAt });
 }
 function licenseStatusMessage() {
   if (entitlement.plan === "pro" && entitlement.verified) return "Current plan: Pro. License verified.";
@@ -181,21 +217,47 @@ function readStoredJSON(key, fallback, label, isValidShape) {
   }
   if (corrupt) {
     // Preserve the raw value under a quarantine key before any fallback
-    // write can overwrite the only copy, and tell the user plainly.
-    Core.quarantineCorruptValue(window.localStorage, key);
+    // write can overwrite the only copy, and tell the user plainly. If
+    // preservation itself fails (storage full), say so and refuse later
+    // writes over the original until preservation succeeds.
+    const preserved = Core.quarantineCorruptValue(rawStorage, key);
+    if (!preserved) {
+      unpreservedCorruptKeys.add(key);
+      if (!unpreservedLabels.includes(label)) unpreservedLabels.push(label);
+    }
     if (!corruptLabels.includes(label)) corruptLabels.push(label);
     return fallback;
   }
   return value;
 }
 const isPlainObjectValue = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function noteDroppedRecords(key, label) {
+  // Individual invalid records were isolated; preserve the original raw
+  // value before any later write can erase them, and warn like corruption.
+  const preserved = Core.quarantineCorruptValue(rawStorage, key);
+  if (!preserved) {
+    unpreservedCorruptKeys.add(key);
+    if (!unpreservedLabels.includes(label)) unpreservedLabels.push(label);
+  }
+  if (!corruptLabels.includes(label)) corruptLabels.push(label);
+}
 function loadState() {
-  Core.migrateLegacyStorage(window.localStorage);
+  Core.migrateLegacyStorage(rawStorage);
   settings = Core.sanitizeSettings(readStoredJSON(KEYS.settings, {}, "settings", isPlainObjectValue));
-  tasks = Core.sanitizeTasks(readStoredJSON(KEYS.tasks, [], "tasks", Array.isArray));
+  const rawTasks = readStoredJSON(KEYS.tasks, [], "tasks", Array.isArray);
+  tasks = Core.sanitizeTasks(rawTasks);
+  if (Array.isArray(rawTasks) && rawTasks.length > tasks.length && !corruptLabels.includes("tasks")) {
+    noteDroppedRecords(KEYS.tasks, "some task records");
+  }
   const selected = readStoredJSON(KEYS.selectedTask, null, "selected task", (v) => typeof v === "string" || v === null);
   selectedTaskId = tasks.some((t) => t.id === selected && !t.done) ? selected : (tasks.find((t) => !t.done)?.id ?? null);
-  stats = Core.sanitizeStats(readStoredJSON(KEYS.stats, {}, "statistics", isPlainObjectValue));
+  const rawStats = readStoredJSON(KEYS.stats, {}, "statistics", isPlainObjectValue);
+  stats = Core.sanitizeStats(rawStats);
+  if (isPlainObjectValue(rawStats) && isPlainObjectValue(rawStats.history)
+    && Object.entries(rawStats.history).some(([k, v]) => !Core.parseDateKey(k) || !isPlainObjectValue(v))
+    && !corruptLabels.includes("statistics")) {
+    noteDroppedRecords(KEYS.stats, "some history records");
+  }
   entitlement = Core.sanitizeEntitlementState(readStoredJSON(KEYS.entitlement, null, "license check state", (v) => v === null || isPlainObjectValue(v)));
   const restored = Core.sanitizeTimerState(readStoredJSON(KEYS.timer, null, "timer", (v) => v === null || isPlainObjectValue(v)), settings);
   if (restored) {
@@ -204,9 +266,13 @@ function loadState() {
   }
   const storedTheme = storage.get(KEYS.theme);
   if (storedTheme !== null && storedTheme !== "dark" && storedTheme !== "light") {
-    Core.quarantineCorruptValue(window.localStorage, KEYS.theme);
+    if (!Core.quarantineCorruptValue(rawStorage, KEYS.theme)) {
+      unpreservedCorruptKeys.add(KEYS.theme);
+      if (!unpreservedLabels.includes("theme")) unpreservedLabels.push("theme");
+    }
     if (!corruptLabels.includes("theme")) corruptLabels.push("theme");
   }
+  for (const key of Object.values(KEYS)) lastKnownRaw[key] = storage.get(key);
   timerState = restored || Core.freshTimerState("focus", settings);
   const advanced = Core.advanceExpiredTimer(timerState, settings, stats, Date.now());
   if (advanced.changed) {
@@ -220,12 +286,114 @@ function loadState() {
   persistTimer();
   if (corruptLabels.length) {
     storageWarningShown = true;
-    showStorageWarning(
-      `Some saved FocusForge data (${corruptLabels.join(", ")}) could not be read and was preserved as a backup copy in this browser instead of being deleted. FocusForge started those parts fresh; export a backup from Settings once you have checked your data.`,
-    );
+    const preservedLabels = corruptLabels.filter((l) => !unpreservedLabels.includes(l));
+    const parts = [];
+    if (preservedLabels.length) {
+      parts.push(`Some saved FocusForge data (${preservedLabels.join(", ")}) could not be read and was preserved as a backup copy in this browser instead of being deleted.`);
+    }
+    if (unpreservedLabels.length) {
+      parts.push(`Some saved FocusForge data (${unpreservedLabels.join(", ")}) could not be read, and storage is too full or blocked to preserve a backup copy, so FocusForge will not overwrite the original until storage is freed.`);
+    }
+    showStorageWarning(`${parts.join(" ")} FocusForge started those parts fresh; export a backup from Settings once you have checked your data.`);
   }
 }
 
+/*
+ * Adopt another tab's writes before acting on possibly stale state.
+ * A missing key means that data was deleted or cleared in the other tab:
+ * adopt the empty/default state, never the stale in-memory copy (that is
+ * what used to resurrect cleared tasks). Returns what changed so callers
+ * can abort an action the user aimed at the old state.
+ */
+function adoptExternalState() {
+  const changed = { timer: false, tasks: false, settings: false, stats: false, any: false };
+  const parseExternal = (raw, fallback, isValidShape) => {
+    if (raw === null) return { ok: true, value: fallback };
+    try {
+      const value = JSON.parse(raw);
+      return isValidShape(value) ? { ok: true, value } : { ok: false, value: fallback };
+    } catch { return { ok: false, value: fallback }; }
+  };
+  const noteExternalCorrupt = (key, label) => {
+    if (!Core.quarantineCorruptValue(rawStorage, key)) unpreservedCorruptKeys.add(key);
+    showStorageWarning(`Saved FocusForge data (${label}) changed in another tab but could not be read. It was preserved as a backup copy where possible and this tab kept its current ${label}.`);
+    storageWarningShown = true;
+  };
+  // Timer first: settings adoption below must not re-derive its duration.
+  const rawTimer = storage.get(KEYS.timer);
+  if (rawTimer !== lastKnownRaw[KEYS.timer]) {
+    lastKnownRaw[KEYS.timer] = rawTimer;
+    if (rawTimer === null) {
+      timerState = Core.freshTimerState("focus", settings);
+      timerSyncUpdatedAt = 0;
+      lastPersistedTimerFingerprint = timerFingerprint(timerState);
+      changed.timer = true;
+    } else {
+      const stored = readStoredTimer();
+      if (stored && timerFingerprint(stored) !== timerFingerprint(timerState)) {
+        timerState = stored;
+        timerSyncUpdatedAt = stored.updatedAt || 0;
+        lastPersistedTimerFingerprint = timerFingerprint(stored);
+        changed.timer = true;
+      } else if (!stored) noteExternalCorrupt(KEYS.timer, "timer");
+    }
+  }
+  const rawSettings = storage.get(KEYS.settings);
+  if (rawSettings !== lastKnownRaw[KEYS.settings]) {
+    lastKnownRaw[KEYS.settings] = rawSettings;
+    const parsed = parseExternal(rawSettings, {}, isPlainObjectValue);
+    if (parsed.ok) { settings = Core.sanitizeSettings(parsed.value); changed.settings = true; }
+    else noteExternalCorrupt(KEYS.settings, "settings");
+  }
+  const rawTasks = storage.get(KEYS.tasks);
+  const rawSelected = storage.get(KEYS.selectedTask);
+  if (rawTasks !== lastKnownRaw[KEYS.tasks] || rawSelected !== lastKnownRaw[KEYS.selectedTask]) {
+    lastKnownRaw[KEYS.tasks] = rawTasks;
+    lastKnownRaw[KEYS.selectedTask] = rawSelected;
+    const parsedTasks = parseExternal(rawTasks, [], Array.isArray);
+    const parsedSelected = parseExternal(rawSelected, null, (v) => typeof v === "string" || v === null);
+    if (parsedTasks.ok) {
+      tasks = Core.sanitizeTasks(parsedTasks.value);
+      const selected = parsedSelected.ok ? parsedSelected.value : null;
+      selectedTaskId = tasks.some((t) => t.id === selected && !t.done)
+        ? selected : (tasks.find((t) => !t.done)?.id ?? null);
+      changed.tasks = true;
+    } else noteExternalCorrupt(KEYS.tasks, "tasks");
+  }
+  const rawStats = storage.get(KEYS.stats);
+  if (rawStats !== lastKnownRaw[KEYS.stats]) {
+    lastKnownRaw[KEYS.stats] = rawStats;
+    const parsed = parseExternal(rawStats, {}, isPlainObjectValue);
+    if (parsed.ok) { stats = Core.sanitizeStats(parsed.value); changed.stats = true; }
+    else noteExternalCorrupt(KEYS.stats, "statistics");
+  }
+  const rawEntitlement = storage.get(KEYS.entitlement);
+  if (rawEntitlement !== lastKnownRaw[KEYS.entitlement]) {
+    lastKnownRaw[KEYS.entitlement] = rawEntitlement;
+    const parsed = parseExternal(rawEntitlement, null, (v) => v === null || isPlainObjectValue(v));
+    if (parsed.ok) entitlement = Core.sanitizeEntitlementState(parsed.value);
+  }
+  const rawTheme = storage.get(KEYS.theme);
+  if (rawTheme !== lastKnownRaw[KEYS.theme]) {
+    lastKnownRaw[KEYS.theme] = rawTheme;
+    applyTheme(preferredTheme(), false);
+  }
+  changed.any = changed.timer || changed.tasks || changed.settings || changed.stats;
+  if (changed.any) {
+    // An undo aimed at state another tab replaced must not resurrect it:
+    // timer changes and a task list emptied elsewhere invalidate undo.
+    if (changed.timer || (changed.tasks && tasks.length === 0)) hideUndo();
+    if (changed.timer) applyTimerState();
+    renderTasks();
+    renderActiveTask();
+    renderStats();
+    renderProSupport();
+    syncModeButtons();
+    setPhaseLabel();
+    scheduleRender();
+  }
+  return changed;
+}
 function syncModeButtons() {
   document.body.dataset.mode = timerState.mode;
   document.querySelectorAll(".mode-btn").forEach((btn) => {
@@ -411,6 +579,7 @@ function confirmDestructive(title, body, okLabel, action) {
   openConfirm({ title, body, okLabel, cancelLabel: "Keep current session", onConfirm: action });
 }
 function requestSetMode(mode, announceMessage = "") {
+  if (adoptExternalState().timer) { announce("Timer updated in another tab."); return; }
   catchUpTimer();
   if (mode === timerState.mode && !timerHasProgress() && !timerState.running) return;
   if (timerState.running || timerHasProgress()) {
@@ -452,6 +621,7 @@ function requestNotifications() {
   } catch { return ""; /* Permission prompts must never block the timer. */ }
 }
 function startTimer() {
+  if (adoptExternalState().timer) { announce("Timer updated in another tab."); return; }
   if (timerState.running) return;
   const soundReady = settings.soundEnabled ? unlockAudio() : true;
   const notificationLimit = requestNotifications();
@@ -480,6 +650,7 @@ function startTimer() {
   }
 }
 function pauseTimer() {
+  if (adoptExternalState().timer) { announce("Timer updated in another tab."); return; }
   if (!timerState.running) return;
   // An expired phase must complete and be credited, never pause at 00:00.
   if (timerState.endTime && timerState.endTime <= Date.now()) { completeExpiredTimer(); return; }
@@ -491,7 +662,16 @@ function pauseTimer() {
 }
 function tick() {
   if (!timerState.running) return;
-  if (timerState.endTime && timerState.endTime <= Date.now()) {
+  const now = Date.now();
+  // Live backward clock jump: shift the deadline by the same delta so the
+  // phase keeps the remaining time it had, instead of gaining the jump.
+  if (lastTickAt && now < lastTickAt - 1000 && timerState.endTime) {
+    timerState.endTime += now - lastTickAt;
+    timerState.remainingMs = Core.remainingMsAt(timerState, now);
+    persistTimer();
+  }
+  lastTickAt = now;
+  if (timerState.endTime && timerState.endTime <= now) {
     completeExpiredTimer();
     return;
   }
@@ -499,6 +679,15 @@ function tick() {
 }
 function completeExpiredTimer() {
   const beforeMode = timerState.mode;
+  const beforeEndTime = timerState.endTime;
+  // Another tab may already have credited this expiry; adopt its result
+  // instead of crediting the same session twice. If the adopted state is
+  // still this same expired phase, credit it here exactly once.
+  const external = adoptExternalState();
+  if (external.timer && !(timerState.running && timerState.mode === beforeMode
+    && timerState.endTime === beforeEndTime && timerState.endTime <= Date.now())) {
+    return;
+  }
   const advanced = Core.advanceExpiredTimer(timerState, settings, stats, Date.now());
   if (!advanced.changed) { scheduleRender(); return; }
   timerState = advanced.state;
@@ -533,6 +722,7 @@ function renderActiveTask() {
   els.activeTask.title = show ? task.text : "";
 }
 function addTask(text) {
+  adoptExternalState();
   const clean = Core.cleanText(String(text || ""), 120);
   if (!clean) return false;
   if (tasks.length >= Core.MAX_TASKS) {
@@ -546,10 +736,12 @@ function addTask(text) {
   tasks.unshift(task);
   if (!selectedTaskId) selectedTaskId = task.id;
   enteredTaskId = task.id;
-  persistTasks(); renderTasks(); renderActiveTask();
+  const saved = persistTasks(); renderTasks(); renderActiveTask();
+  if (!saved) announce("Task added on screen but could not be saved. It will be lost on reload unless storage is freed and you change it again.");
   return true;
 }
 function toggleTask(id) {
+  adoptExternalState();
   const task = tasks.find((t) => t.id === id);
   if (!task) return;
   task.done = !task.done;
@@ -600,6 +792,7 @@ function hideUndo() {
   if (els.undoToast) els.undoToast.hidden = true;
 }
 function deleteTask(id) {
+  adoptExternalState();
   const index = tasks.findIndex((t) => t.id === id);
   if (index < 0) return;
   const [removed] = tasks.splice(index, 1);
@@ -607,26 +800,33 @@ function deleteTask(id) {
   if (selectedTaskId === id) selectedTaskId = tasks.find((t) => !t.done)?.id ?? null;
   persistTasks(); renderTasks(); renderActiveTask();
   showUndo("Task deleted.", () => {
+    // Merge into the current list: tasks added or removed in another tab
+    // since the delete are kept, never replaced by a stale snapshot.
+    adoptExternalState();
+    if (tasks.some((t) => t.id === removed.id)) return;
     enteredTaskId = removed.id;
     tasks.splice(Math.min(index, tasks.length), 0, removed);
-    selectedTaskId = previousSelected;
+    if (previousSelected === removed.id) selectedTaskId = removed.id;
     persistTasks(); renderTasks(); renderActiveTask();
     announce("Task restored.");
   });
 }
 function clearCompletedTasks() {
+  adoptExternalState();
   const removed = tasks.filter((t) => t.done);
   if (!removed.length) return;
-  const previous = tasks;
   tasks = tasks.filter((t) => !t.done);
   persistTasks(); renderTasks(); renderActiveTask();
   showUndo(`${removed.length} completed task${removed.length === 1 ? "" : "s"} cleared.`, () => {
-    tasks = previous;
+    adoptExternalState();
+    const present = new Set(tasks.map((t) => t.id));
+    tasks = [...tasks, ...removed.filter((t) => !present.has(t.id))];
     persistTasks(); renderTasks(); renderActiveTask();
     announce("Completed tasks restored.");
   });
 }
 function selectTask(id) {
+  adoptExternalState();
   const task = tasks.find((t) => t.id === id);
   if (!task || task.done) return;
   selectedTaskId = selectedTaskId === id ? null : id;
@@ -694,7 +894,16 @@ function applyTheme(theme, persist = false) {
   document.documentElement.dataset.theme = safe;
   els.themeIcon.textContent = safe === "dark" ? "☀️" : "🌙";
   els.themeToggle.setAttribute("aria-label", safe === "dark" ? "Switch to light theme" : "Switch to dark theme");
-  if (persist) noteStorageResult(storage.set(KEYS.theme, safe));
+  if (persist) {
+    if (unpreservedCorruptKeys.has(KEYS.theme) && !Core.quarantineCorruptValue(rawStorage, KEYS.theme)) {
+      noteStorageResult(false);
+    } else {
+      unpreservedCorruptKeys.delete(KEYS.theme);
+      const ok = storage.set(KEYS.theme, safe);
+      if (ok) lastKnownRaw[KEYS.theme] = safe;
+      noteStorageResult(ok);
+    }
+  }
 }
 function toggleTheme() {
   applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true);
@@ -702,7 +911,15 @@ function toggleTheme() {
 
 function pushOverlayHistory(name) {
   try {
-    if (!window.history.state || window.history.state.focusforgeOverlay !== name) {
+    const current = window.history.state && window.history.state.focusforgeOverlay;
+    if (current === name) return;
+    if (current && typeof window.history.replaceState === "function") {
+      // Overlay-to-overlay transition (menu -> settings/guide/confirm):
+      // replace the single overlay entry instead of history.back() plus a
+      // push, whose async traversal used to lose the new entry entirely
+      // and make browser Back leave the app.
+      window.history.replaceState({ focusforgeOverlay: name }, "", window.location.href);
+    } else {
       window.history.pushState({ focusforgeOverlay: name }, "", window.location.href);
     }
   } catch { /* History is progressive enhancement. */ }
@@ -735,11 +952,11 @@ function openMenu() {
   pushOverlayHistory("menu");
   window.requestAnimationFrame(() => $("menu-close")?.focus());
 }
-function closeMenu({ fromPopState = false, returnFocus = true } = {}) {
+function closeMenu({ fromPopState = false, returnFocus = true, keepHistory = false } = {}) {
   if (els.menu.hidden) return;
   els.menu.hidden = true;
   els.menuButton.setAttribute("aria-expanded", "false");
-  if (!fromPopState) clearOverlayHistory("menu");
+  if (!fromPopState && !keepHistory) clearOverlayHistory("menu");
   if (returnFocus && menuFocusReturn && document.contains(menuFocusReturn)) menuFocusReturn.focus();
 }
 function readSettingsForm() {
@@ -758,9 +975,7 @@ function readSettingsForm() {
 function settingsFormDirty() {
   return settingsSnapshot !== null && JSON.stringify(readSettingsForm()) !== settingsSnapshot;
 }
-function openSettings() {
-  closeMenu({ returnFocus: false });
-  lastFocusReturn = document.activeElement;
+function fillSettingsForm() {
   $("set-focus").value = settings.focusMin;
   $("set-short").value = settings.shortMin;
   $("set-long").value = settings.longMin;
@@ -770,9 +985,16 @@ function openSettings() {
   $("set-sound").checked = settings.soundEnabled;
   $("set-notifications").checked = settings.notificationsEnabled;
   $("set-wakelock").checked = settings.keepScreenAwake;
+  settingsSnapshot = JSON.stringify(readSettingsForm());
+  settingsOpenedRaw = lastKnownRaw[KEYS.settings];
+}
+function openSettings() {
+  adoptExternalState();
+  closeMenu({ returnFocus: false, keepHistory: true });
+  lastFocusReturn = document.activeElement;
+  fillSettingsForm();
   $("settings-error").hidden = true;
   $("data-error").hidden = true;
-  settingsSnapshot = JSON.stringify(readSettingsForm());
   els.settingsModal.hidden = false;
   suspendUndo();
   pushOverlayHistory("settings");
@@ -801,8 +1023,17 @@ function closeSettings({ fromPopState = false } = {}) {
   forceCloseSettings({ fromPopState });
 }
 function saveSettings() {
-  const { settings: next, errors } = Core.validateSettingsInput(readSettingsForm());
   const errorEl = $("settings-error");
+  // Another tab saved settings while this form was open: never silently
+  // overwrite theirs with values based on the old settings.
+  const external = adoptExternalState();
+  if (external.settings || lastKnownRaw[KEYS.settings] !== settingsOpenedRaw) {
+    fillSettingsForm();
+    errorEl.textContent = "Settings changed in another tab, so this form was refreshed with the newest values instead of overwriting them. Review and save again if needed.";
+    errorEl.hidden = false;
+    return;
+  }
+  const { settings: next, errors } = Core.validateSettingsInput(readSettingsForm());
   if (!next) {
     errorEl.textContent = Object.values(errors)[0];
     errorEl.hidden = false;
@@ -813,9 +1044,18 @@ function saveSettings() {
   errorEl.hidden = true;
   settings = next;
   stats = { ...stats, cycleSessions: Math.min(stats.cycleSessions || 0, settings.sessionsBeforeLong) };
-  persistSettings();
-  persistStats();
+  const savedSettings = persistSettings();
+  const savedStats = persistStats();
+  if (!savedSettings || !savedStats) {
+    // Stay open and say so: closing with "Settings saved" would be a lie
+    // when storage is blocked or full.
+    errorEl.textContent = "Settings could not be saved because storage is unavailable or full. They apply for this visit only and will be lost on reload unless you free browser storage and save again.";
+    errorEl.hidden = false;
+    settingsSnapshot = JSON.stringify(readSettingsForm());
+    return;
+  }
   settingsSnapshot = JSON.stringify(readSettingsForm());
+  settingsOpenedRaw = lastKnownRaw[KEYS.settings];
   forceCloseSettings();
   const remainingMs = Core.remainingMsAt(timerState);
   const untouched = !timerState.running && !timerState.started && remainingMs >= timerState.sessionDurationSec * 1000;
@@ -836,9 +1076,13 @@ function openConfirm({ title, body, okLabel, cancelLabel, onConfirm }) {
   $("confirm-cancel").textContent = cancelLabel;
   els.confirmModal.hidden = false;
   suspendUndo();
+  // The confirm owns the overlay history entry (replacing an underlying
+  // settings/menu entry, or pushing its own), so browser Back cancels the
+  // confirm instead of leaving the app.
+  pushOverlayHistory("confirm");
   window.requestAnimationFrame(() => $("confirm-cancel")?.focus());
 }
-function closeConfirm(confirmed) {
+function closeConfirm(confirmed, { fromPopState = false } = {}) {
   if (els.confirmModal.hidden) return;
   els.confirmModal.hidden = true;
   window.setTimeout(resumeUndo, 0);
@@ -847,6 +1091,16 @@ function closeConfirm(confirmed) {
   if (confirmed && callback) callback();
   else if (confirmFocusReturn && document.contains(confirmFocusReturn)) confirmFocusReturn.focus();
   confirmFocusReturn = null;
+  // Settle history after the callback, which may have closed the
+  // underlying overlay: hand the entry back to a still-open overlay,
+  // restore its entry after a Back press, or consume the confirm entry.
+  const underlying = !els.settingsModal.hidden ? "settings" : (!els.menu.hidden ? "menu" : null);
+  if (fromPopState) {
+    if (underlying) pushOverlayHistory(underlying);
+  } else if (window.history.state && window.history.state.focusforgeOverlay === "confirm") {
+    if (underlying) pushOverlayHistory(underlying);
+    else clearOverlayHistory("confirm");
+  }
 }
 
 function downloadBlob(blob, filename) {
@@ -874,11 +1128,13 @@ function applyImportedData(imported) {
   selectedTaskId = imported.selectedTaskId ?? (tasks.find((t) => !t.done)?.id ?? null);
   stats = imported.stats;
   timerState = Core.freshTimerState("focus", settings);
-  persistSettings(); persistTasks(); persistStats();
+  const saved = [persistSettings(), persistTasks(), persistStats()];
   applyTheme(imported.theme, true);
   applyTimerState();
   renderTasks(); renderActiveTask();
-  announce("FocusForge data imported.");
+  announce(saved.every(Boolean)
+    ? "FocusForge data imported."
+    : "FocusForge data imported on screen but could not be fully saved. It may be lost on reload unless storage is freed and you import again.");
 }
 async function importDataFile(file) {
   const errorEl = $("data-error");
@@ -910,10 +1166,17 @@ function clearAllData() {
     okLabel: "Clear all data",
     cancelLabel: "Keep my data",
     onConfirm: () => {
-      for (const key of Object.values(KEYS)) { storage.remove(key); storage.remove(`${key}.corrupt-backup`); }
-      for (const key of Object.values(Core.LEGACY_KEYS)) storage.remove(key);
-      timerSyncUpdatedAt = 0;
-      lastPersistedTimerFingerprint = null;
+      let removedAll = true;
+      for (const key of Object.values(KEYS)) {
+        removedAll = storage.remove(key) && removedAll;
+        removedAll = storage.remove(`${key}.corrupt-backup`) && removedAll;
+      }
+      for (const key of Object.values(Core.LEGACY_KEYS)) {
+        removedAll = storage.remove(key) && removedAll;
+        removedAll = storage.remove(`${key}.corrupt-backup`) && removedAll;
+      }
+      unpreservedCorruptKeys.clear();
+      for (const key of Object.values(KEYS)) lastKnownRaw[key] = storage.get(key);
       settings = { ...Core.DEFAULT_SETTINGS };
       tasks = [];
       selectedTaskId = null;
@@ -921,11 +1184,24 @@ function clearAllData() {
       entitlement = Core.sanitizeEntitlementState(null);
       if (els.licenseInput) els.licenseInput.value = "";
       timerState = Core.freshTimerState("focus", settings);
+      // Do not immediately rewrite a timer key over the clear: the fresh
+      // state is the known fingerprint, and the sync stamp makes the
+      // hide/close guard treat a missing key as cleared, not stale.
+      timerSyncUpdatedAt = Date.now();
+      lastPersistedTimerFingerprint = timerFingerprint(timerState);
       hideUndo();
       applyTheme(preferredTheme(), false);
       settingsSnapshot = null;
       forceCloseSettings();
-      applyTimerState({ announceMessage: "All FocusForge data cleared." });
+      applyTimerState({
+        announceMessage: removedAll
+          ? "All FocusForge data cleared."
+          : "FocusForge data was cleared on screen, but storage is blocked so some saved data could not be removed and may reappear on reload.",
+      });
+      if (!removedAll) {
+        storageWarningShown = true;
+        showStorageWarning("Storage is blocked, so some FocusForge data could not be removed and may reappear on reload. Check browser site-data settings, then clear again.");
+      }
       renderTasks(); renderActiveTask(); renderProSupport();
     },
   });
@@ -1067,7 +1343,8 @@ function scrollToSection(target) {
   }, 120);
 }
 function openGuide() {
-  closeMenu({ returnFocus: false });
+  if (!els.settingsModal.hidden || !els.confirmModal.hidden) return;
+  closeMenu({ returnFocus: false, keepHistory: true });
   suspendUndo(); // The toast must not expire unseen behind the guide.
   window.dispatchEvent(new window.CustomEvent("focusforge:open-guide"));
 }
@@ -1075,6 +1352,7 @@ window.addEventListener("focusforge:guide-closed", () => window.setTimeout(resum
 
 els.start.addEventListener("click", () => timerState.running ? pauseTimer() : startTimer());
 els.skip.addEventListener("click", () => {
+  if (adoptExternalState().timer) { announce("Timer updated in another tab."); return; }
   catchUpTimer();
   const target = Core.skipTargetMode(timerState.mode, stats.cycleSessions, settings.sessionsBeforeLong);
   const applySkip = () => {
@@ -1094,6 +1372,13 @@ els.skip.addEventListener("click", () => {
     setMode(target, target === "focus" ? "Skipped to focus." : "Skipped to break.",
       target === "focus" ? null : timerState.taskId);
     showUndo("Phase skipped.", () => {
+      // If another tab changed the timer/statistics since the skip, undo
+      // would clobber that newer state; refuse instead.
+      const external = adoptExternalState();
+      if (external.timer || external.stats) {
+        announce("Skip can no longer be undone because the timer changed in another tab.");
+        return;
+      }
       stats = Core.sanitizeStats(snapshot.stats);
       timerState = { ...snapshot.state };
       if (timerState.running) timerState.endTime = Date.now() + timerState.remainingMs;
@@ -1130,7 +1415,10 @@ $("undo-btn")?.addEventListener("click", () => {
   if (restore) restore();
 });
 $("undo-close")?.addEventListener("click", hideUndo);
-$("storage-warning-close")?.addEventListener("click", () => { els.storageWarning.hidden = true; });
+$("storage-warning-close")?.addEventListener("click", () => {
+  els.storageWarning.hidden = true;
+  storageWarningShown = false; // A later failure warns again.
+});
 els.themeToggle.addEventListener("click", toggleTheme);
 $("guide-btn")?.addEventListener("click", openGuide);
 $("footer-guide")?.addEventListener("click", openGuide);
@@ -1149,9 +1437,13 @@ els.licenseForm?.addEventListener("submit", (event) => {
 els.licenseReset?.addEventListener("click", () => {
   entitlement = Core.sanitizeEntitlementState(null);
   if (els.licenseInput) els.licenseInput.value = "";
-  storage.remove(KEYS.entitlement);
+  const removed = storage.remove(KEYS.entitlement);
+  if (removed) lastKnownRaw[KEYS.entitlement] = null;
   renderProSupport();
-  announce("License check state cleared. Current plan: Free.");
+  announce(removed
+    ? "License check state cleared. Current plan: Free."
+    : "License check state cleared on screen, but storage is blocked so the saved state could not be removed. Current plan: Free.");
+  if (!removed) noteStorageResult(false);
   els.licenseInput?.focus();
 });
 $("brand-home")?.addEventListener("click", (event) => {
@@ -1205,7 +1497,7 @@ document.addEventListener("click", (event) => {
 });
 window.addEventListener("popstate", () => {
   if (suppressNextPopState) { suppressNextPopState = false; return; }
-  if (!els.confirmModal.hidden) closeConfirm(false);
+  if (!els.confirmModal.hidden) closeConfirm(false, { fromPopState: true });
   else if (!els.settingsModal.hidden) closeSettings({ fromPopState: true });
   else if (!els.menu.hidden) closeMenu({ fromPopState: true });
 });
@@ -1259,7 +1551,11 @@ document.addEventListener("keydown", (event) => {
   const target = event.target;
   const editable = Boolean(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || "")));
   const interactive = Boolean(target && target.closest && target.closest('button, a, [role="button"], [role="tab"], [tabindex]'));
-  if (!Core.shouldHandleShortcut(event, { editable, interactive })) return;
+  // The guide is a modal too: shortcuts must not start/skip/reset the
+  // timer behind it when focus is on its text.
+  const guideOpen = typeof document.querySelector === "function"
+    && Boolean(document.querySelector(".arj-guide-backdrop"));
+  if (!Core.shouldHandleShortcut(event, { editable, interactive, modalOpen: guideOpen })) return;
   event.preventDefault();
   if (event.code === "Space") timerState.running ? pauseTimer() : startTimer();
   else if (event.key.toLowerCase() === "r") requestSetMode(timerState.mode, "Timer reset.");
@@ -1275,41 +1571,11 @@ document.addEventListener("keydown", (event) => {
  */
 window.addEventListener("storage", (event) => {
   if (!event || (event.key !== null && !Object.values(KEYS).includes(event.key))) return;
-  if (event.key === KEYS.timer || event.key === null) {
-    if (event.newValue === null) {
-      // Cleared in another tab: mirror the reset without resurrecting data.
-      timerState = Core.freshTimerState("focus", settings);
-      timerSyncUpdatedAt = 0;
-      lastPersistedTimerFingerprint = timerFingerprint(timerState);
-      applyTimerState();
-    } else {
-      const stored = readStoredTimer();
-      if (stored && stored.updatedAt >= timerSyncUpdatedAt
-        && timerFingerprint(stored) !== timerFingerprint(timerState)) {
-        timerState = stored;
-        timerSyncUpdatedAt = stored.updatedAt;
-        lastPersistedTimerFingerprint = timerFingerprint(stored);
-        applyTimerState();
-      }
-    }
-    if (event.key === KEYS.timer) return;
-  }
-  settings = Core.sanitizeSettings(storage.getJSON(KEYS.settings, settings));
-  tasks = Core.sanitizeTasks(storage.getJSON(KEYS.tasks, tasks));
-  const selected = storage.getJSON(KEYS.selectedTask, selectedTaskId);
-  selectedTaskId = tasks.some((t) => t.id === selected && !t.done) ? selected : (tasks.find((t) => !t.done)?.id ?? null);
-  stats = Core.sanitizeStats(storage.getJSON(KEYS.stats, stats));
-  entitlement = Core.sanitizeEntitlementState(storage.getJSON(KEYS.entitlement, null));
-  applyTheme(preferredTheme(), false);
-  renderTasks();
-  renderActiveTask();
-  renderStats();
-  renderProSupport();
-  syncModeButtons();
-  setPhaseLabel();
-  scheduleRender();
+  // Adopt the other tab's state, including deletions: a removed key means
+  // empty/default data, never this tab's stale copy. Adoption never writes
+  // back, so tabs cannot ping-pong or resurrect cleared data.
+  adoptExternalState();
 });
-
 function init() {
   loadState();
   applyTheme(preferredTheme(), false);

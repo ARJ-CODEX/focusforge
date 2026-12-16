@@ -103,6 +103,7 @@ body {
 .brand {
   display: flex;
   align-items: center;
+  min-height: 44px;
   gap: 8px;
   font-size: 1.3rem;
   font-weight: 700;
@@ -840,6 +841,9 @@ body[data-mode="focus"] .ring-fill { stroke: #E50914; }
   cursor: pointer; padding: 10px 4px; min-height: 44px;
 }
 .footer-guide:hover { color: var(--accent); }
+.footer a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 10px 4px;
+}
 .undo-toast {
   position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 70;
   display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px);

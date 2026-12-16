@@ -19,24 +19,47 @@
 
 **By A.R.J** · [github.com/ARJ-CODEX](https://github.com/ARJ-CODEX) · [Repository](https://github.com/ARJ-CODEX/focusforge)
 
+<!-- download-status:start -->
+## Download
+
+**Current version:** 1.0.0 (development version on `main`)
+
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases)
+
+No GitHub Release has been published for this app yet, so there is no official installer to download from that page today. The link is kept here so the first official release is easy to find.
+
+| Platform | Availability | Install |
+| --- | --- | --- |
+| Android | No native APK; installable PWA | Open the official web app linked in this repository, then use the browser menu to install or add it to the home screen. |
+| Windows | No native installer; installable PWA | Open the official web app linked in this repository, then use the browser install button if offered. |
+| Linux | No native package; installable PWA | Open the official web app linked in this repository, then use the browser install button if offered. |
+
+### Verify before installing
+
+- Download only from the official GitHub Releases page above.
+- When release assets are published, verify the SHA-256 checksum if a checksum file is provided with that release. No checksum is claimed here for an unpublished or older asset.
+- Android release signing and Windows code signing require owner signing material. Until a release explicitly states otherwise, treat Android builds as debug-signed or unsigned and Windows builds as unsigned; operating-system warnings may appear.
+- See [CHANGELOG.md](CHANGELOG.md) for version history and update notes. Back up or export your data before updating when the app provides an export option.
+<!-- download-status:end -->
+
 ## Features
 
 - Pomodoro focus, short-break, and long-break phases with automatic transitions and a visible session-cycle indicator
 - Persistent running and paused timer state across reloads, background tabs, and back/forward-cache restores
 - Bounded catch-up after the page returns (at most one cycle of sessions within four hours of the first expiry, so a three-day absence cannot fabricate hundreds of sessions or a streak), without letting sound or notification failures block completion
-- Multi-tab safe: tabs adopt each other's timer/task/settings changes, and closing an older tab never clears a timer started in another tab
+- Multi-tab safe: tabs adopt each other's timer/task/settings/statistics changes, including deletions, clear-completed, and clear-all (a removed key is adopted as empty, never resurrected from a stale tab); actions aimed at stale state re-adopt first, expiry credited in one tab is not credited twice, and closing an older tab never clears a timer started in another tab
 - Confirmation before discarding a phase with progress or unsaved settings changes, plus Undo after skipping a phase
 - Task tracker with a pinned current task, delete/clear-completed undo, full keyboard operation, and per-task focus minutes/session attribution captured at session start (preserved through pause, reload, and catch-up)
 - Optional Screen Wake Lock while a phase runs, with visible held status, release on pause/hide/exit, re-acquire on return, and silent fallback where unsupported
 - Local-calendar daily sessions, focus minutes, day streak, and a free 7-day focus history chart
-- JSON export, validated import, and clear-all-data controls; a warning appears if browser storage is unavailable or full, and corrupt saved data is preserved as a backup copy with a warning instead of being silently dropped
+- JSON export, validated import, and clear-all-data controls; warnings appear on every storage failure episode if browser storage is unavailable or full (Settings stays open instead of claiming an unsaved save), and corrupt saved data or individual invalid records are preserved as a backup copy with a warning instead of being silently dropped; if storage is too full to preserve the original, FocusForge says so and refuses to overwrite it
 - Dark and light themes; first visit follows the system preference, then the chosen theme is saved
 - Optional completion chime, vibration, and service-worker notifications where the browser supports them, with honest in-app limits: blocked notifications or un-unlockable sound are stated at Start, and no web app can ring an alarm while the browser or device is fully closed
 - Clear menu, Back, and Close navigation, including Escape and browser Back for overlays and dialogs
 - Complete user guide inside the app and in [GUIDE.md](GUIDE.md)
 - Clear Pro & Support section: current features stay free, planned Pro extras are feature-flagged off, and sponsor/crypto options are disabled placeholders until A.R.J configures them
 - Branded PNG statistics share card
-- Installable/offline-ready PWA shell (including the guide and all icon formats) after the first successful load over HTTPS or localhost; a missing icon file cannot break installation or offline use
+- Installable/offline-ready PWA shell (including the guide and all icon formats) after the first successful load over HTTPS or localhost; a missing icon file cannot break installation or offline use, and the service worker only ever reads or deletes its own `focusforge-*` caches, never another app's on the same origin
 - Responsive, touch-friendly controls with no horizontal overflow at 320/360 px even at 150–200% font size, strict Content Security Policy, and reduced-motion support
 
 ## Pro & Support
@@ -109,6 +132,14 @@ focusforge/
 ## Privacy
 
 FocusForge stores settings, tasks, statistics (including up to 366 days of daily history), theme, timer state, and license check state (plan/status only, never a license key) in browser `localStorage` on the user's device. Exported backups do not include license or entitlement state. It does not send that data to a server. Export a JSON backup from Settings before clearing site data; clearing site data or using Clear all data removes it.
+
+## Bug reports and contributor credit
+
+A person who submits a valid bug report that A.R.J verifies may opt in to public credit as a development contributor. With explicit consent, the contributor's chosen display name and GitHub profile may be listed in `CONTRIBUTORS.md` and linked from the README or guide.
+
+Credit is never added without both verification and consent. Reporters may remain anonymous or use a pseudonym. Do not include passwords, API keys, private files, personal data, or unredacted security details in a public report. Duplicate, spam, self-promotional, abusive, or unverifiable reports are not eligible for credit.
+
+Contributor credit is recognition only. It does not transfer ownership, copyright, licensing rights, payment rights, or project decision authority. A.R.J remains the owner of this app. A credited contributor may request correction or removal of their public credit. See `CONTRIBUTING.md` for the reporting and opt-in process.
 
 ## License and Branding
 

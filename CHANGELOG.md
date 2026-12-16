@@ -1,8 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- Added a prominent Download section near the top of the README and guide with the current development version, honest platform availability, official GitHub Releases link, install steps, checksum guidance, signing status, and changelog link.
+
+- Added an opt-in contributor-credit policy for verified bug reporters, with consent, privacy, and anti-spam safeguards.
+
+
 All notable changes to FocusForge are recorded here. Dates use the local project calendar.
 
 ## Unreleased — 2026-12-16
+
+### Supplementary multi-tab/storage/history verification — 2026-12-16
+
+#### Fixed
+- **Clear-all and deletions resurrected across tabs (verified in Chromium).** The `storage`-event handler re-read missing keys with the stale in-memory value as fallback, so a tab that missed clear-all kept showing deleted tasks and rewrote them on its next add; clear-all also immediately rewrote a fresh timer key over the clear. Tabs now track the last known raw value per key and adopt external writes — including removed keys as empty/default — before every mutation; undo merges into the current list instead of restoring a snapshot, expiry credited in one tab is not credited twice, and a settings form opened before another tab saved is refreshed instead of overwriting.
+- **Browser Back left the app (verified).** Menu-to-Settings/Guide transitions did `history.back()` plus a push, whose async traversal lost the new entry, and standalone confirmations had no entry at all. Overlay transitions now replace the single overlay entry, confirmations own it (Back cancels and restores any underlying overlay), and shortcuts no longer fire behind the guide.
+- **Storage-full honesty (verified).** The storage warning latched off after first dismissal, Settings closed claiming "saved" when nothing was written, and corrupt-data warnings claimed a preserved backup even when quarantine itself failed. Warnings now re-arm per failure episode, Settings stays open unsaved, task/import unsaved state is announced, blocked `localStorage` access cannot kill boot, invalid individual records are isolated and preserved, and an unpreservable corrupt original is never overwritten.
+- **Service worker deleted other apps' caches (verified).** Activation deleted every cache on the origin; it now deletes and reads only `focusforge-*` caches and only caches known shell files. Missing binary icons remain best-effort. Cache is `focusforge-v8`.
+- **Touch targets and live clock jumps.** Brand and footer source links now meet 44 px; a backward clock jump while a phase runs shifts the deadline so the phase gains no time.
+
+#### Tests
+- New `tests/multitab-storage-history.test.mjs` (94 tests total) plus Chromium verification of cross-tab clear/delete/settings/timer adoption, overlay Back sequences, guide shortcut scoping, legacy migration, corrupt-record isolation, blocked storage, desktop/mobile/320 px at 100/150/200% fonts, and offline reload with missing icons.
 
 ### MiniMax P0/P1 verification and fixes — 2026-12-16
 
