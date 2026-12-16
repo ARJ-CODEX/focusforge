@@ -27,7 +27,7 @@ test("settings sanitization clamps hostile and malformed values", () => {
   assert.deepEqual(Core.sanitizeSettings(null), Core.DEFAULT_SETTINGS);
   assert.deepEqual(Core.sanitizeSettings({ focusMin: 9999, shortMin: -4, longMin: "x", sessionsBeforeLong: 1, autoStartBreaks: "yes" }), {
     focusMin: 90, shortMin: 1, longMin: 15, sessionsBeforeLong: 2, autoStartBreaks: true, autoStartFocus: false,
-    soundEnabled: true, notificationsEnabled: true,
+    soundEnabled: true, notificationsEnabled: true, keepScreenAwake: true,
   });
 });
 

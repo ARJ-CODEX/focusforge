@@ -73,7 +73,7 @@ body {
   min-height: 100vh;
   color: var(--text-1);
   background: linear-gradient(160deg, var(--bg-1) 0%, var(--bg-2) 100%);
-  transition: background var(--transition), color var(--transition);
+  transition: color var(--transition);
   display: flex;
   justify-content: center;
   padding: 24px 16px 40px;
@@ -158,7 +158,7 @@ body {
   font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all var(--transition);
+  transition: transform var(--transition), background var(--transition), color var(--transition), box-shadow var(--transition);
 }
 
 .mode-btn:hover { color: var(--text-1); }
@@ -176,8 +176,6 @@ body {
   background: var(--surface);
   border: 1px solid var(--surface-border);
   border-radius: var(--radius-lg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 /* ---------- Timer ---------- */
@@ -190,14 +188,8 @@ body {
   transition: background var(--transition), border-color var(--transition);
 }
 
-.timer-card.running {
-  animation: pulse 4s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { box-shadow: 0 10px 40px rgb(0 0 0 / 0.25), 0 0 0 0 var(--glow); }
-  50%      { box-shadow: 0 10px 40px rgb(0 0 0 / 0.25), 0 0 60px 4px var(--glow); }
-}
+/* Running state is shown by the ring, bar, and bolt pulse. Animating the
+   card box-shadow would repaint the whole card every frame. */
 
 /* Slim linear progress bar at the bottom edge of the timer card */
 .progress-track {
@@ -218,10 +210,15 @@ body {
   transform: scaleX(0);
   transform-origin: left center;
   background: linear-gradient(90deg, var(--accent), var(--gold));
-  will-change: transform;
   border-radius: inherit;
-  transition: transform 0.25s linear;
 }
+
+/* While running, requestAnimationFrame writes the transform each visible
+   step, so a CSS transition would only add lag and restart jitter. When
+   paused/reset/switched, ease to the final value once. will-change is held
+   only while the bar actually moves. */
+.timer-card.running .progress-fill { will-change: transform; }
+.timer-card:not(.running) .progress-fill { transition: transform 0.3s var(--ease-out); }
 
 .timer-content {
   position: relative;
@@ -357,9 +354,12 @@ body {
   background: var(--btn-ghost-bg);
   border: 1px solid transparent;
   cursor: pointer;
-  transition: border-color var(--transition), background var(--transition);
-  animation: fade-up 0.25s ease both;
+  transition: transform var(--transition), border-color var(--transition), background var(--transition);
 }
+
+/* Only the newly added/restored row animates in; re-rendering the list for
+   toggle/select/delete must not replay the entrance for every row. */
+.task-item-enter { animation: fade-up 0.25s var(--ease-out) both; }
 
 .task-item:hover { border-color: var(--surface-border); }
 
@@ -377,7 +377,7 @@ body {
   font-size: 12px;
   color: transparent;
   cursor: pointer;
-  transition: all var(--transition);
+  transition: transform var(--transition), background var(--transition), border-color var(--transition), color var(--transition);
 }
 
 .task-item.done .task-check {
@@ -761,7 +761,6 @@ html, body { max-width: 100%; overflow-x: clip; }
 }
 
 /* ---------- Forge ring, cycle, history, dialogs, guide ---------- */
-.timer-card.running { animation: none; }
 .forge-ring {
   position: relative; width: 92px; height: 92px; margin-bottom: 2px;
   display: grid; place-items: center;
@@ -771,8 +770,8 @@ html, body { max-width: 100%; overflow-x: clip; }
 .ring-fill {
   fill: none; stroke: var(--gold); stroke-width: 7; stroke-linecap: round;
   stroke-dasharray: 339.292; stroke-dashoffset: 339.292;
-  transition: stroke-dashoffset .3s linear;
 }
+.timer-card:not(.running) .ring-fill { transition: stroke-dashoffset .3s var(--ease-out), opacity .3s ease; }
 body[data-mode="focus"] .ring-fill { stroke: #E50914; }
 .ring-bolt {
   position: absolute; font-size: 1.7rem; color: var(--gold);
@@ -810,7 +809,6 @@ body[data-mode="focus"] .ring-fill { stroke: #E50914; }
   width: 100%; max-width: 34px; height: 72px; border-radius: 9px 9px 4px 4px;
   background: var(--red-gradient); transform-origin: bottom center;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .35);
-  transition: transform .45s var(--ease-out);
 }
 .week-day:last-child .week-bar { background: var(--gold-gradient); }
 .week-label { color: var(--text-2); font-size: .78rem; font-weight: 700; }
@@ -902,3 +900,86 @@ body[data-mode="focus"] .ring-fill { stroke: #E50914; }
 }
 
 .modal { max-height: calc(100vh - 32px); overflow-y: auto; }
+
+/* Per-task focus attribution badge and wake-lock status */
+.task-focus {
+  display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid rgb(201 150 44 / .55); background: rgb(201 150 44 / .14);
+  color: var(--gold-bright, #FFD75E); font-size: .78rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; white-space: nowrap; vertical-align: middle;
+}
+[data-theme="light"] .task-focus { color: #7A4D00; background: rgb(201 150 44 / .18); }
+.wake-lock-status {
+  margin: 2px 0 0; color: var(--text-2); font-size: .82rem; font-weight: 600;
+  text-align: center; animation: view-in .3s var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) { .wake-lock-status { animation: none !important; } }
+
+.task-hint { margin: 0 0 10px; color: var(--text-2); font-size: .85rem; }
+
+/* ---------- Pro & Support ---------- */
+.pro-card {
+  border: 1px solid rgb(201 150 44 / .42); border-radius: var(--radius-lg);
+  background: linear-gradient(155deg, rgb(255 255 255 / .09), rgb(255 255 255 / .028) 52%, rgb(229 9 20 / .07));
+  box-shadow: 0 18px 45px rgb(0 0 0 / .30), inset 0 1px 0 rgb(255 255 255 / .10);
+  padding: 20px; animation: view-in .38s var(--ease-out) both;
+}
+.pro-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.pro-header h2 { font-size: 1.25rem; }
+.pro-eyebrow { color: var(--gold); font-size: .78rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 4px; }
+.plan-badge {
+  flex-shrink: 0; padding: 7px 12px; border-radius: 999px; font-size: .82rem; font-weight: 800;
+  color: #1A1200; background: var(--gold-gradient); box-shadow: inset 0 1px 0 rgb(255 255 255 / .55);
+}
+.pro-intro, .support-panel p, .pro-note { color: var(--text-2); line-height: 1.6; }
+.pro-intro { margin-top: 10px; }
+.pro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.pro-panel, .support-panel, .license-form {
+  border: 1px solid var(--surface-border); border-radius: var(--radius-md);
+  background: rgb(255 255 255 / .04); padding: 16px;
+}
+.pro-panel h3, .support-panel h3, .license-form h3 { font-size: 1rem; margin-bottom: 10px; }
+.pro-panel ul { padding-left: 20px; color: var(--text-2); line-height: 1.55; }
+.pro-panel li + li { margin-top: 5px; }
+.support-panel, .license-form { margin-top: 12px; }
+.support-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+.support-actions button:disabled { cursor: not-allowed; opacity: .62; transform: none; box-shadow: none; }
+.license-form label { display: block; font-weight: 700; margin: 14px 0 8px; }
+.license-row { display: flex; gap: 8px; }
+.license-row input {
+  flex: 1; min-width: 0; min-height: 48px; padding: 11px 14px; border-radius: var(--radius-sm);
+  border: 1px solid var(--surface-border); background: var(--btn-ghost-bg); color: var(--text-1);
+  font: inherit; font-size: 16px; letter-spacing: .04em; text-transform: uppercase; outline: none;
+  transition: border-color .22s ease, box-shadow .22s ease;
+}
+.license-row input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgb(201 150 44 / .22); }
+.license-row input[aria-invalid="true"] { border-color: #E50914; box-shadow: 0 0 0 3px rgb(229 9 20 / .18); }
+.license-status {
+  margin-top: 12px; padding: 11px 13px; border-radius: 10px; line-height: 1.55; font-size: .92rem;
+  border: 1px solid rgb(201 150 44 / .45); background: rgb(201 150 44 / .11); color: var(--text-1);
+  animation: view-in .25s var(--ease-out) both;
+}
+.license-status[data-state="empty"],
+.license-status[data-state="invalid_format"],
+.license-status[data-state="invalid_checksum"] {
+  border-color: rgb(229 9 20 / .6); background: rgb(229 9 20 / .12);
+}
+#license-reset { margin-top: 10px; }
+[data-theme="light"] .pro-card { background: rgb(255 255 255 / .82); }
+[data-theme="light"] .pro-eyebrow { color: #7A4D00; }
+[data-theme="light"] .pro-panel, [data-theme="light"] .support-panel, [data-theme="light"] .license-form { background: rgb(255 255 255 / .65); }
+@media (max-width: 560px) {
+  .pro-grid { grid-template-columns: 1fr; }
+  .license-row { flex-direction: column; }
+  .license-row .btn, .support-actions .btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pro-card, .license-status { animation: none !important; }
+}
+
+/* Hover lift is pointer-only; on touch it sticks after a tap. */
+@media (hover: none) {
+  .icon-btn:hover, .btn:hover, .mode-btn:hover, .menu-grid button:hover,
+  .menu-back:hover, .task-item:hover, .stat-card:hover,
+  .undo-toast button:hover, .arj-guide-head button:hover { transform: none; }
+}

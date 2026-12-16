@@ -1,7 +1,7 @@
 /* FocusForge service worker: offline shell + persistent notifications. */
 "use strict";
 
-const CACHE = "focusforge-v3";
+const CACHE = "focusforge-v6";
 const SHELL = [
   "./",
   "index.html",

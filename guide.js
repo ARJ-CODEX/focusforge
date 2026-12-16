@@ -15,12 +15,14 @@
       "If a phase expires while the app is closed, hidden, or restored from the back/forward cache, FocusForge catches up when it returns and credits each completed focus session once.",
       "Pause recalculates remaining time from the deadline. Pausing after a phase has already expired completes that phase instead of leaving the timer at 00:00.",
       "Changing durations in Settings does not change the length or credited minutes of a session already in progress; new durations apply to later phases.",
+      "The progress ring and bar move smoothly while a phase runs. If your system requests reduced motion, FocusForge turns off continuous animation and updates progress once per second instead; menus and dialogs also appear without movement. Changing the system setting takes effect immediately, even mid-session.",
       "After a very long absence with auto-start enabled, catch-up is bounded. FocusForge stops at a fresh paused focus session rather than crediting unbounded sessions.",
     ]],
     ["Tasks", [
       "Add tasks with the input and Add button. Select a task to pin it as the current task; select it again to unpin it.",
       "Use the check button to complete or reopen a task, and the delete button to remove one. Deleting and clearing completed tasks can be undone for a few seconds.",
       "The task list holds up to 500 tasks. Task text is stored and displayed as plain text, never as HTML.",
+      "Completed focus sessions are attributed to the task selected when the session started, even if you select another task, pause and resume, reload, or the session finishes while the app is away. Each task with credited time shows its total focus minutes and session count. An auto-started focus session keeps the previous task; a manually started session credits the task selected at that moment. Skipped, reset, or discarded phases credit nothing.",
     ]],
     ["Statistics and streaks", [
       "Sessions today, focus minutes, and the day streak use your local calendar day, including daylight-saving changes.",
@@ -30,6 +32,7 @@
     ["Settings", [
       "Focus minutes: 1 to 90. Short break: 1 to 30. Long break: 1 to 60. Long break every: 2 to 8 sessions. Invalid values are reported and are not saved.",
       "Auto-start breaks and auto-start next focus control phase transitions. Completion sound and vibration and completion notifications can each be turned off.",
+      "Keep screen awake while timer runs uses the Screen Wake Lock API where supported, so the display does not dim or lock mid-session. A status line appears only while the lock is actually held. The lock is released on pause, completion, page hide, and exit, and requested again when you return to a running timer. Unsupported browsers, low battery, or a refused request fall back to normal screen timeout and never block the timer.",
       "Closing Settings with unsaved changes asks whether to discard them or keep editing.",
     ]],
     ["Sound and notifications", [
@@ -38,12 +41,12 @@
       "A web app cannot guarantee an alarm while the browser or device is fully closed. If a phase ends while FocusForge is away, it catches up and alerts on return where the platform allows.",
     ]],
     ["Navigation and keyboard", [
-      "Use the menu for Timer, Tasks, Stats, Guide, Settings, Share stats, Export data, and Theme. Every dialog provides Back and Close controls, Escape closes it, and browser Back closes overlays.",
+      "Use the menu for Timer, Tasks, Stats, Guide, Settings, Share stats, Export data, Pro & Support, and Theme. Every dialog provides Back and Close controls, Escape closes it, and browser Back closes overlays.",
       "Shortcuts: Space starts, pauses, or resumes; S skips; R resets; G opens this guide; Escape closes a menu or dialog. Shortcuts are ignored while typing, while a dialog is open, with modifier keys, or when focus is on a button or link.",
     ]],
     ["Your data: export, import, and clear", [
-      "Settings, tasks, statistics, theme, and timer state are stored only in this browser on this device. FocusForge has no account and sends no data to a server.",
-      "Export in Settings or the menu downloads a JSON backup. Import validates and sanitizes a backup, then asks before replacing current data. Clear all data removes FocusForge data from this browser after confirmation.",
+      "Settings, tasks, statistics, theme, timer state, and license check state are stored only in this browser on this device. A license key itself is never stored. FocusForge has no account and sends no data to a server.",
+      "Export in Settings or the menu downloads a JSON backup, including per-task focus minutes and session counts. Import validates and sanitizes a backup, including older backups without per-task totals, then asks before replacing current data. Clear all data removes FocusForge data, including license check state, from this browser after confirmation. Exported backups do not include license or entitlement state, and importing a backup does not change it.",
       "If storage is blocked or full, FocusForge shows a warning. Export a backup, then free browser storage so changes can be saved again.",
       "Data from the earlier FocusFlow storage keys is migrated once, without overwriting newer FocusForge data. Corrupt legacy values are left in place for manual recovery instead of being deleted.",
     ]],
@@ -53,9 +56,17 @@
     ]],
     ["Troubleshooting", [
       "No sound: press Start again, check device volume and silent mode, and confirm completion sound is enabled in Settings.",
+      "Screen still dims: confirm Keep screen awake is enabled and the status line is shown while the timer runs. Some browsers and battery-saver modes refuse wake locks; the timer still runs and catches up normally.",
       "No notification: confirm completion notifications are enabled and the browser or installed app has notification permission in system settings.",
       "Timer looks wrong after travel: statistics use the local calendar; a running phase keeps its saved deadline and catches up on return.",
       "Data missing after clearing browser data: import your most recent JSON backup from Settings.",
+      "License key says format is valid but plan stays Free: that is expected in this build. Activation requires an A.R.J-configured verifier, which is not configured yet; no payment was taken and no Pro entitlement was granted.",
+    ]],
+    ["Pro and Support", [
+      "FocusForge is free and genuinely useful as it is. The Pomodoro timer, tasks with per-task focus attribution, daily statistics, streaks, 7-day history, offline use, export/import, notifications, and screen wake lock are included free and are not locked behind Pro.",
+      "Planned Pro extras — advanced focus reports, saved focus profiles, and extended long-term insights — are not available yet. They are feature-flagged off in this build, so the app does not pretend they can be bought or unlocked today.",
+      "Sponsor and crypto payment options are not configured yet. This build publishes no sponsor link, checkout, payment provider, or crypto wallet address. The Sponsor and Crypto buttons in Pro & Support are disabled placeholders only; they do not open a checkout and cannot take a payment. Do not send crypto to any address claiming to represent FocusForge unless A.R.J publishes it in an official update.",
+      "License activation is not available in this build because A.R.J has not configured a license verifier yet. The license form checks only the key format and checksum (FF-PRO-XXXX-XXXX-XXXX-XXXX). A valid format alone does not grant Pro, charge you, or send the key anywhere, and the key itself is not stored. Only the resulting plan/status is kept on this device, and stored Pro claims are not trusted without verification. Use Clear license check state in Pro & Support, or Clear all data in Settings, to remove that state.",
     ]],
     ["Privacy and license", [
       "FocusForge stores data locally, uses no tracking, ads, accounts, or runtime dependencies, and renders task text without HTML injection.",

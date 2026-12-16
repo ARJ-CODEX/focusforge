@@ -4,6 +4,44 @@ All notable changes to FocusForge are recorded here. Dates use the local project
 
 ## Unreleased — 2026-12-16
 
+### Animation and performance audit — 2026-12-16
+
+#### Fixed
+- The progress ring updated only once per second and then transitioned for 0.3 s, so it visibly stalled for most of every second; the progress bar was driven by a 250 ms interval whose CSS transition restarted with interval drift. Both are now interpolated together by a `requestAnimationFrame` loop from the saved deadline, writing to the DOM only when the displayed second changes or progress moves by at least 0.0001 (sub-pixel on both), so long phases do not repaint at 60 fps. The 250 ms interval remains only as the expiry detector.
+- With `prefers-reduced-motion`, there is no render loop at all: progress steps once per second, the bolt pulse and entrance animations are off, and scrolling is instant. Changing the system setting mid-session starts or stops the loop immediately.
+- The render loop is cancelled on pause, mode change, page hide, and pagehide, and restarted on visibility return and pageshow, so no orphaned frames outlive the visible running timer. A synchronous `requestAnimationFrame` polyfill without a timestamp renders one frame instead of recursing.
+- `will-change: transform` was held permanently by the progress bar; it is now held only while the timer runs. Pause/reset/mode changes ease progress to its final value once instead of snapping or double-smoothing.
+- Every task-list re-render replayed the entrance animation for every row; only the newly added or restored row animates in now.
+- Removed the dead paint-heavy card box-shadow pulse, card `backdrop-filter` blur (kept on the modal overlay), `transition: all`, a non-interpolating body background transition, and a never-running week-bar transition. Hover lifts no longer stick after a tap on touch devices.
+- Service-worker cache bumped to `focusforge-v6`.
+
+#### Tests
+- New animation/performance regression tests (rAF interpolation, write gating, loop lifecycle, reduced motion, paint-heavy/replaying animation bans, transform/opacity-only keyframes).
+- Chromium verification (desktop, mobile, reduced motion) repeated three times: 28/28 checks each run, median and p95 frame time 16.7 ms at a 1-minute phase, maximum ring step about 0.11 px, no long tasks, no console errors.
+
+### Pro & Support follow-up — 2026-12-16
+
+#### Added
+- Clear English Pro & Support section (main page, menu, and footer) stating that the timer, tasks, statistics, 7-day history, offline use, export/import, notifications, and wake lock remain free, while planned Pro extras (advanced reports, saved focus profiles, extended insights) are not available yet and are feature-flagged off.
+- Entitlement/feature-flag architecture in `core.js` (`FEATURE_FLAGS`, `SUPPORT_CONFIG`, `sanitizeEntitlementState`, `hasFeature`, `attemptLicenseActivation`). Stored Pro claims are downgraded to Free unless a future A.R.J license verifier has verified them.
+- License-key check UI with format/checksum validation and clear status states. Activation is honestly unavailable in this build because no A.R.J verifier is configured; a valid format grants nothing, charges nothing, sends the key nowhere, and the key itself is never stored (only plan/status metadata, removable via Clear license check state or Clear all data; backups exclude entitlement state).
+- Sponsor and crypto placeholders only: disabled buttons, no sponsor link, checkout, payment provider, or wallet address published, plus an anti-scam warning not to send crypto to unauthorised addresses.
+- README and complete guide (repository and in-app) coverage for Pro, Support, license limits, data handling, and troubleshooting. Service-worker cache bumped to `focusforge-v5`.
+
+#### Tests
+- New Pro/Support regression tests for placeholder-only config, free vs planned-Pro feature flags, hostile stored entitlements, license normalization/checksum/activation states, UI reachability/disabled placeholders, and absence of wallet/checkout destinations.
+
+### Re-check: per-task attribution and Wake Lock — 2026-12-16
+
+#### Added
+- Per-task focus time attribution: the selected task is captured when a focus phase first starts and persisted with the timer, so completion credits that task's focus minutes and session count through pause/resume, selection changes, reload, and bounded catch-up. Attribution carries through breaks into auto-started focus phases; manually started focus phases capture the task selected at Start. Skipped/reset/discarded phases credit nothing. Task rows and the current-task line show credited totals.
+- Screen Wake Lock ("Keep screen awake while timer runs", on by default): requested only while a phase runs and the page is visible, with a status line shown only while held. Released on pause/completion/hide/pagehide, re-requested on visibility return, and a request resolving after stop is released immediately so no zombie lock leaks. Unsupported/insecure/low-battery/refused requests fall back silently.
+- Export format version 2 includes per-task totals; version 1 backups still import with zeroed totals. Service-worker cache bumped to `focusforge-v4`.
+- First-run clarity: the empty task state now says Start works without a task, a one-line hint explains tapping a task vs its done box, and cycle dots carry a tooltip. Name audit: only A.R.J is credited anywhere; the GitHub profile (github.com/ARJ-CODEX) and repository URL are linked from the README, guide, and app footer.
+
+#### Tests
+- New attribution/wake-lock regression tests (sanitization, bounded crediting, catch-up carry rules, export/import compatibility, wake-lock acquire/system-release/reacquire/late-resolve race/fallbacks, app wiring).
+
 ### Deep audit — 2026-12-16
 
 #### Fixed

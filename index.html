@@ -53,6 +53,7 @@
         <button type="button" data-menu-action="settings">⚙️ Settings</button>
         <button type="button" data-menu-action="share">📸 Share stats</button>
         <button type="button" data-menu-action="export">⬇ Export data</button>
+        <button type="button" data-menu-action="pro-support-section">⭐ Pro &amp; Support</button>
         <button type="button" data-menu-action="theme">🌗 Theme</button>
       </div>
     </nav>
@@ -77,8 +78,9 @@
         </div>
         <p class="phase-label" id="phase-label">Ready to focus</p>
         <p class="time-display" id="time-display" role="timer" aria-label="Time remaining">25:00</p>
-        <div class="cycle-dots" id="cycle-dots" role="img" aria-label="Session cycle"></div>
+        <div class="cycle-dots" id="cycle-dots" role="img" aria-label="Session cycle" title="Completed focus sessions before a long break"></div>
         <p class="active-task" id="active-task" hidden></p>
+        <p class="wake-lock-status" id="wake-lock-status" hidden>Screen stays awake while the timer runs</p>
         <div class="controls">
           <button class="btn btn-primary" id="start-btn" type="button">Start</button>
           <button class="btn btn-ghost" id="skip-btn" type="button" title="Skip to the next phase (S)">Skip</button>
@@ -106,7 +108,8 @@
         <button type="submit" class="btn btn-primary btn-small">Add</button>
       </form>
       <ul class="task-list" id="task-list"></ul>
-      <p class="task-empty" id="task-empty">No tasks yet — add one and start your first session.</p>
+      <p class="task-hint">Tap a task to work on it; use its box to mark it done.</p>
+      <p class="task-empty" id="task-empty">No tasks yet. Add one above, or just press Start to focus without a task.</p>
       <div class="task-actions">
         <button type="button" class="btn btn-ghost btn-small" id="clear-completed" hidden>Clear completed</button>
       </div>
@@ -137,11 +140,90 @@
       </div>
     </section>
 
+    <!-- ======= Pro & Support ======= -->
+    <section class="pro-card" id="pro-support-section" aria-labelledby="pro-support-title">
+      <div class="pro-header">
+        <div>
+          <p class="pro-eyebrow">By A.R.J</p>
+          <h2 id="pro-support-title">Pro &amp; Support</h2>
+        </div>
+        <span class="plan-badge" id="plan-badge">Free plan</span>
+      </div>
+      <p class="pro-intro">
+        FocusForge is free and genuinely useful as it is. The timer, tasks, statistics,
+        7-day history, export/import, notifications, and screen wake lock are not locked
+        behind Pro.
+      </p>
+
+      <div class="pro-grid">
+        <div class="pro-panel">
+          <h3>Included free</h3>
+          <ul>
+            <li>Pomodoro timer with breaks and cycle tracking</li>
+            <li>Tasks with per-task focus attribution</li>
+            <li>Daily statistics, streaks, and 7-day history</li>
+            <li>Offline use, export/import, and local-only data</li>
+          </ul>
+        </div>
+        <div class="pro-panel">
+          <h3>Planned Pro extras</h3>
+          <p class="pro-note">Not available yet. These planned extras are feature-flagged off in this build:</p>
+          <ul>
+            <li>Advanced focus reports</li>
+            <li>Saved focus profiles</li>
+            <li>Extended long-term insights</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="support-panel" aria-labelledby="support-title">
+        <h3 id="support-title">Support A.R.J</h3>
+        <p>
+          Sponsor and crypto payment options are <strong>not configured yet</strong>.
+          This build publishes no sponsor link, checkout, payment provider, or crypto
+          wallet address, so there is nothing to pay here today. Do not send crypto to
+          any address claiming to represent FocusForge unless A.R.J publishes it in an
+          official update.
+        </p>
+        <div class="support-actions">
+          <button class="btn btn-ghost btn-small" id="sponsor-placeholder" type="button" disabled aria-describedby="support-placeholder-note">Sponsor link — not configured yet</button>
+          <button class="btn btn-ghost btn-small" id="crypto-placeholder" type="button" disabled aria-describedby="support-placeholder-note">Crypto checkout — not configured yet</button>
+        </div>
+        <p class="pro-note" id="support-placeholder-note">These disabled buttons are placeholders only. They do not open a checkout and cannot take a payment.</p>
+      </div>
+
+      <form class="license-form" id="license-form" autocomplete="off" novalidate>
+        <h3>License key</h3>
+        <p class="pro-note" id="license-help">
+          License activation is not available in this build because A.R.J has not configured
+          a license verifier yet. You may check a key format here; a valid format alone does
+          not grant Pro, charge you, or send the key anywhere. The key itself is not stored.
+        </p>
+        <label for="license-key-input">License key</label>
+        <div class="license-row">
+          <input
+            type="text"
+            id="license-key-input"
+            placeholder="FF-PRO-XXXX-XXXX-XXXX-XXXX"
+            maxlength="64"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            aria-describedby="license-help license-status"
+          />
+          <button class="btn btn-primary btn-small" id="license-activate" type="submit">Check key</button>
+        </div>
+        <p class="license-status" id="license-status" role="status" aria-live="polite">Current plan: Free. No license is active.</p>
+        <button class="btn btn-ghost btn-small" id="license-reset" type="button" hidden>Clear license check state</button>
+      </form>
+    </section>
+
     <footer class="footer">
       <p>
         By A.R.J
         · Data stays on your device ·
         <button type="button" class="footer-guide" id="footer-guide">Guide</button> ·
+        <button type="button" class="footer-guide" id="footer-pro-support">Pro &amp; Support</button> ·
         <a href="https://github.com/ARJ-CODEX/focusforge" target="_blank" rel="noopener noreferrer">Source code</a>
       </p>
     </footer>
@@ -192,6 +274,13 @@
           <label for="set-sound">Completion sound and vibration</label>
           <label class="switch">
             <input type="checkbox" id="set-sound" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+        <div class="switch-row">
+          <label for="set-wakelock">Keep screen awake while timer runs</label>
+          <label class="switch">
+            <input type="checkbox" id="set-wakelock" />
             <span class="switch-slider"></span>
           </label>
         </div>

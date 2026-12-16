@@ -15,6 +15,8 @@ let renderFrame = null;
 let lastRenderedSecond = null;
 let lastProgress = null;
 let lastStartLabel = null;
+let lastRunningClass = null;
+let enteredTaskId = null;
 let audioCtx = null;
 let serviceWorkerRegistration = null;
 let tasks = [];
@@ -29,6 +31,7 @@ let confirmCallback = null;
 let confirmFocusReturn = null;
 let undoState = null;
 let undoTimerId = null;
+let entitlement = Core.sanitizeEntitlementState(null);
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -44,8 +47,21 @@ const els = {
   settingsModal: $("settings-modal"), menu: $("app-menu"), menuButton: $("menu-btn"),
   confirmModal: $("confirm-modal"), storageWarning: $("storage-warning"),
   undoToast: $("undo-toast"), undoText: $("undo-text"),
-  live: $("live-region"),
+  live: $("live-region"), wakeStatus: $("wake-lock-status"),
+  planBadge: $("plan-badge"), licenseForm: $("license-form"),
+  licenseInput: $("license-key-input"), licenseStatus: $("license-status"),
+  licenseReset: $("license-reset"), proSupport: $("pro-support-section"),
 };
+// Screen Wake Lock: held only while a phase runs, the page is visible, and
+// the user left "Keep screen awake" on. Every failure path is a silent
+// fallback (see Core.createWakeLockController); the timer never depends on it.
+const wakeLock = Core.createWakeLockController({
+  navigator: window.navigator,
+  document,
+  isWanted: () => settings.keepScreenAwake && timerState.running,
+  onChange: (held) => { if (els.wakeStatus) els.wakeStatus.hidden = !held; },
+});
+function syncWakeLock() { void wakeLock.sync(); }
 
 function announce(message) {
   if (!els.live) return;
@@ -70,6 +86,38 @@ function persistTasks() {
 }
 function persistStats() { return noteStorageResult(storage.setJSON(KEYS.stats, stats)); }
 function persistSettings() { return noteStorageResult(storage.setJSON(KEYS.settings, settings)); }
+function persistEntitlement() {
+  // Persist only sanitized plan/status metadata. A license key is never stored.
+  const { plan, status, verified, source, updatedAt } = entitlement;
+  return noteStorageResult(storage.setJSON(KEYS.entitlement, { plan, status, verified, source, updatedAt }));
+}
+function licenseStatusMessage() {
+  if (entitlement.plan === "pro" && entitlement.verified) return "Current plan: Pro. License verified.";
+  if (entitlement.status === "format_valid_unverified") {
+    return "Key format looks valid, but activation is not available in this build because A.R.J has not configured a license verifier yet. Current plan remains Free; no Pro entitlement was granted and nothing was charged.";
+  }
+  if (entitlement.status === "invalid_checksum") {
+    return "That key has a checksum error. Check for typing mistakes. Current plan remains Free.";
+  }
+  if (entitlement.status === "invalid_format") {
+    return "That key does not match the expected format: FF-PRO-XXXX-XXXX-XXXX-XXXX. Current plan remains Free.";
+  }
+  if (entitlement.status === "empty") return "Enter a license key first. Current plan remains Free.";
+  return "Current plan: Free. No license is active.";
+}
+function renderProSupport() {
+  entitlement = Core.sanitizeEntitlementState(entitlement);
+  if (els.planBadge) els.planBadge.textContent = entitlement.plan === "pro" ? "Pro plan" : "Free plan";
+  if (els.licenseStatus) {
+    els.licenseStatus.textContent = licenseStatusMessage();
+    els.licenseStatus.dataset.state = entitlement.status;
+  }
+  if (els.licenseReset) els.licenseReset.hidden = entitlement.status === "not_activated";
+  if (els.licenseInput) {
+    const invalid = ["empty", "invalid_format", "invalid_checksum"].includes(entitlement.status);
+    els.licenseInput.setAttribute("aria-invalid", String(invalid));
+  }
+}
 
 function loadState() {
   Core.migrateLegacyStorage(window.localStorage);
@@ -78,13 +126,16 @@ function loadState() {
   const selected = storage.getJSON(KEYS.selectedTask, null);
   selectedTaskId = tasks.some((t) => t.id === selected && !t.done) ? selected : (tasks.find((t) => !t.done)?.id ?? null);
   stats = Core.sanitizeStats(storage.getJSON(KEYS.stats, {}));
+  entitlement = Core.sanitizeEntitlementState(storage.getJSON(KEYS.entitlement, null));
   const restored = Core.sanitizeTimerState(storage.getJSON(KEYS.timer, null), settings);
   timerState = restored || Core.freshTimerState("focus", settings);
   const advanced = Core.advanceExpiredTimer(timerState, settings, stats, Date.now());
   if (advanced.changed) {
     timerState = advanced.state;
     stats = advanced.stats;
+    tasks = Core.creditCompletedTasks(tasks, advanced.completed);
     persistStats();
+    persistTasks();
     window.setTimeout(() => announce("Your timer finished while you were away. FocusForge has caught up."), 0);
   }
   persistTimer();
@@ -98,17 +149,51 @@ function syncModeButtons() {
     btn.setAttribute("aria-pressed", String(active));
   });
 }
-function stopInterval() {
-  if (timerId !== null) window.clearInterval(timerId);
-  timerId = null;
+const reducedMotionQuery = typeof window.matchMedia === "function"
+  ? window.matchMedia("(prefers-reduced-motion: reduce)")
+  : null;
+function reducedMotion() { return Boolean(reducedMotionQuery && reducedMotionQuery.matches); }
+function stopRenderLoop() {
   if (renderFrame !== null) window.cancelAnimationFrame(renderFrame);
   renderFrame = null;
 }
+function stopInterval() {
+  if (timerId !== null) window.clearInterval(timerId);
+  timerId = null;
+  stopRenderLoop();
+}
+// Smooth timer rendering: while a phase runs and the page is visible, a
+// requestAnimationFrame loop interpolates the progress bar and ring from the
+// saved deadline. render() only writes to the DOM when the displayed second
+// changes or progress moved enough to see, so long phases do not repaint at
+// 60 fps. The 250 ms interval remains only as the expiry detector (it also
+// covers hidden-tab throttling via the visibility catch-up). With reduced
+// motion there is no loop at all: progress steps once per second instead.
+function renderLoop(timestamp) {
+  renderFrame = null;
+  if (!timerState.running || document.hidden || reducedMotion()) return;
+  render();
+  // A synchronous rAF polyfill without a timestamp would recurse forever;
+  // render that single frame and let the interval drive further updates.
+  if (typeof timestamp === "number") {
+    renderFrame = window.requestAnimationFrame(renderLoop);
+  }
+}
+function startRenderLoop() {
+  if (renderFrame !== null || !timerState.running || document.hidden || reducedMotion()) return;
+  renderFrame = window.requestAnimationFrame(renderLoop);
+}
 function scheduleRender() {
-  if (renderFrame !== null) return;
+  if (renderFrame !== null) return; // The render loop already covers this.
   renderFrame = window.requestAnimationFrame(() => {
     renderFrame = null;
     render();
+  });
+}
+if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === "function") {
+  reducedMotionQuery.addEventListener("change", () => {
+    if (reducedMotion()) { stopRenderLoop(); scheduleRender(); }
+    else startRenderLoop();
   });
 }
 function render() {
@@ -116,27 +201,39 @@ function render() {
   const seconds = Math.ceil(remainingMs / 1000);
   const totalMs = Math.max(1, timerState.sessionDurationSec * 1000);
   const progress = Math.min(1, Math.max(0, 1 - remainingMs / totalMs));
-  if (seconds !== lastRenderedSecond) {
+  // Toggle the running class before writing progress: while running there is
+  // no CSS transition (the rAF loop interpolates), while a reset/pause/mode
+  // change eases to its final value exactly once.
+  if (timerState.running !== lastRunningClass) {
+    lastRunningClass = timerState.running;
+    els.timerCard.classList.toggle("running", timerState.running);
+  }
+  const secondChanged = seconds !== lastRenderedSecond;
+  if (secondChanged) {
     lastRenderedSecond = seconds;
     els.time.textContent = Core.formatTime(seconds);
     document.title = `${Core.formatTime(seconds)} · ${timerState.mode === "focus" ? "FocusForge" : "Break — FocusForge"}`;
     if (els.timerProgress) els.timerProgress.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+  }
+  // Ring and bar move together. 0.0001 of progress is well under one pixel
+  // on both, so writes stay sub-pixel smooth without repainting every frame
+  // of a long phase. Reduced motion writes only on the second change.
+  const progressMoved = lastProgress === null
+    || (!reducedMotion() && Math.abs(progress - lastProgress) >= 0.0001);
+  if (secondChanged || progressMoved) {
+    lastProgress = progress;
+    // Transform-only progress keeps animation on the compositor.
+    els.progress.style.transform = `scaleX(${progress})`;
     if (els.ring) {
       els.ring.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - progress));
       els.ring.style.opacity = progress <= 0.001 ? "0" : "1";
     }
-  }
-  if (lastProgress === null || Math.abs(progress - lastProgress) > 0.0005) {
-    lastProgress = progress;
-    // Transform-only progress keeps animation on the compositor.
-    els.progress.style.transform = `scaleX(${progress})`;
   }
   const startLabel = timerState.running ? "Pause" : (remainingMs < totalMs && remainingMs > 0 ? "Resume" : "Start");
   if (startLabel !== lastStartLabel) {
     lastStartLabel = startLabel;
     els.start.textContent = startLabel;
   }
-  els.timerCard.classList.toggle("running", timerState.running);
 }
 function renderCycleDots() {
   if (!els.cycleDots) return;
@@ -202,12 +299,14 @@ function applyTimerState({ announceMessage = "" } = {}) {
     timerId = window.setInterval(tick, 250);
   }
   persistTimer();
+  syncWakeLock();
   render();
+  startRenderLoop();
   renderStats();
   if (announceMessage) announce(announceMessage);
 }
-function setMode(mode, announceMessage = "") {
-  timerState = Core.freshTimerState(mode, settings);
+function setMode(mode, announceMessage = "", taskId = null) {
+  timerState = Core.freshTimerState(mode, settings, taskId);
   applyTimerState({ announceMessage });
 }
 function timerHasProgress() {
@@ -256,6 +355,12 @@ function startTimer() {
   requestNotifications();
   const remainingMs = Core.remainingMsAt(timerState);
   if (remainingMs <= 0) timerState = Core.freshTimerState(timerState.mode, settings);
+  // Capture attribution when a focus phase first starts. Resuming after a
+  // pause keeps the original task even if the selection changed meanwhile;
+  // an auto-started phase already carries its task from the previous phase.
+  if (timerState.mode === "focus" && !timerState.started) {
+    timerState.taskId = selectedTaskId;
+  }
   timerState.running = true;
   timerState.started = true;
   timerState.endTime = Date.now() + Core.remainingMsAt(timerState);
@@ -286,9 +391,13 @@ function completeExpiredTimer() {
   if (!advanced.changed) { scheduleRender(); return; }
   timerState = advanced.state;
   stats = advanced.stats;
+  tasks = Core.creditCompletedTasks(tasks, advanced.completed);
   // Record and transition first. Sound/notifications are best-effort only.
   persistStats();
+  persistTasks();
   applyTimerState();
+  renderTasks();
+  renderActiveTask();
   const message = advanced.truncated
     ? "FocusForge caught up after a long absence and paused at a fresh focus session."
     : beforeMode === "focus" ? "Focus session complete. Time for a break." : "Break complete. Ready to focus.";
@@ -298,14 +407,17 @@ function completeExpiredTimer() {
 }
 function catchUpTimer() {
   if (timerState.running && timerState.endTime && timerState.endTime <= Date.now()) completeExpiredTimer();
-  else scheduleRender();
+  else { startRenderLoop(); scheduleRender(); }
 }
 
 function renderActiveTask() {
   const task = tasks.find((t) => t.id === selectedTaskId);
   const show = Boolean(task && !task.done);
   els.activeTask.hidden = !show;
-  els.activeTask.textContent = show ? `Working on: ${task.text}` : "";
+  const totals = task && task.focusMinutes > 0
+    ? ` · ${task.focusMinutes} focus minute${task.focusMinutes === 1 ? "" : "s"} in ${task.focusSessions} session${task.focusSessions === 1 ? "" : "s"}`
+    : "";
+  els.activeTask.textContent = show ? `Working on: ${task.text}${totals}` : "";
   els.activeTask.title = show ? task.text : "";
 }
 function addTask(text) {
@@ -317,10 +429,11 @@ function addTask(text) {
   }
   const task = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-    text: clean, done: false, createdAt: Date.now(),
+    text: clean, done: false, focusMinutes: 0, focusSessions: 0, createdAt: Date.now(),
   };
   tasks.unshift(task);
   if (!selectedTaskId) selectedTaskId = task.id;
+  enteredTaskId = task.id;
   persistTasks(); renderTasks(); renderActiveTask();
   return true;
 }
@@ -352,6 +465,7 @@ function deleteTask(id) {
   if (selectedTaskId === id) selectedTaskId = tasks.find((t) => !t.done)?.id ?? null;
   persistTasks(); renderTasks(); renderActiveTask();
   showUndo("Task deleted.", () => {
+    enteredTaskId = removed.id;
     tasks.splice(Math.min(index, tasks.length), 0, removed);
     selectedTaskId = previousSelected;
     persistTasks(); renderTasks(); renderActiveTask();
@@ -380,7 +494,7 @@ function renderTasks() {
   const fragment = document.createDocumentFragment();
   for (const task of tasks) {
     const li = document.createElement("li");
-    li.className = `task-item${task.done ? " done" : ""}${task.id === selectedTaskId ? " selected" : ""}`;
+    li.className = `task-item${task.done ? " done" : ""}${task.id === selectedTaskId ? " selected" : ""}${task.id === enteredTaskId ? " task-item-enter" : ""}`;
 
     const check = document.createElement("button");
     check.type = "button";
@@ -400,6 +514,14 @@ function renderTasks() {
     text.className = "task-text";
     text.textContent = task.text; // textContent keeps task text inert.
     select.appendChild(text);
+    if (task.focusMinutes > 0 || task.focusSessions > 0) {
+      const badge = document.createElement("span");
+      badge.className = "task-focus";
+      badge.textContent = `${task.focusMinutes} min · ${task.focusSessions} session${task.focusSessions === 1 ? "" : "s"}`;
+      select.appendChild(badge);
+      select.setAttribute("aria-label",
+        `${task.done ? "Completed task" : "Focus on task"}: ${task.text}. ${task.focusMinutes} focus minutes in ${task.focusSessions} sessions so far.`);
+    }
     select.addEventListener("click", () => selectTask(task.id));
 
     const del = document.createElement("button");
@@ -412,6 +534,7 @@ function renderTasks() {
     li.append(check, select, del);
     fragment.appendChild(li);
   }
+  enteredTaskId = null; // Enter animation plays once, not on every re-render.
   els.taskList.replaceChildren(fragment);
   const doneCount = tasks.filter((t) => t.done).length;
   els.taskCounter.textContent = `${doneCount}/${tasks.length} done`;
@@ -487,6 +610,7 @@ function readSettingsForm() {
     autoStartFocus: $("set-autofocus").checked,
     soundEnabled: $("set-sound").checked,
     notificationsEnabled: $("set-notifications").checked,
+    keepScreenAwake: $("set-wakelock").checked,
   };
 }
 function settingsFormDirty() {
@@ -503,6 +627,7 @@ function openSettings() {
   $("set-autofocus").checked = settings.autoStartFocus;
   $("set-sound").checked = settings.soundEnabled;
   $("set-notifications").checked = settings.notificationsEnabled;
+  $("set-wakelock").checked = settings.keepScreenAwake;
   $("settings-error").hidden = true;
   $("data-error").hidden = true;
   settingsSnapshot = JSON.stringify(readSettingsForm());
@@ -635,7 +760,7 @@ async function importDataFile(file) {
 function clearAllData() {
   openConfirm({
     title: "Clear all FocusForge data?",
-    body: "Settings, tasks, statistics, theme, and timer state stored in this browser will be removed. This cannot be undone.",
+    body: "Settings, tasks, statistics, theme, timer state, and license check state stored in this browser will be removed. This cannot be undone.",
     okLabel: "Clear all data",
     cancelLabel: "Keep my data",
     onConfirm: () => {
@@ -645,13 +770,15 @@ function clearAllData() {
       tasks = [];
       selectedTaskId = null;
       stats = Core.sanitizeStats(null);
+      entitlement = Core.sanitizeEntitlementState(null);
+      if (els.licenseInput) els.licenseInput.value = "";
       timerState = Core.freshTimerState("focus", settings);
       hideUndo();
       applyTheme(preferredTheme(), false);
       settingsSnapshot = null;
       forceCloseSettings();
       applyTimerState({ announceMessage: "All FocusForge data cleared." });
-      renderTasks(); renderActiveTask();
+      renderTasks(); renderActiveTask(); renderProSupport();
     },
   });
 }
@@ -778,6 +905,19 @@ function registerServiceWorker() {
   if (document.readyState === "complete") register();
   else window.addEventListener("load", register, { once: true });
 }
+function scrollToSection(target) {
+  if (!target) return;
+  target.setAttribute("tabindex", "-1");
+  target.focus({ preventScroll: true });
+  // Closing an overlay calls history.back(); its popstate/scroll restoration
+  // cancels an immediate smooth scroll, so scroll after it settles.
+  window.setTimeout(() => {
+    target.scrollIntoView({
+      behavior: reducedMotion() ? "auto" : "smooth",
+      block: "start",
+    });
+  }, 120);
+}
 function openGuide() {
   closeMenu({ returnFocus: false });
   window.dispatchEvent(new window.CustomEvent("focusforge:open-guide"));
@@ -792,7 +932,10 @@ els.skip.addEventListener("click", () => {
       stats = { ...stats, cycleSessions: 0 };
       persistStats();
     }
-    setMode(target, target === "focus" ? "Skipped to focus." : "Skipped to break.");
+    // Skipping to a break keeps attribution for an auto-started next focus;
+    // skipping to focus captures the selected task at Start instead.
+    setMode(target, target === "focus" ? "Skipped to focus." : "Skipped to break.",
+      target === "focus" ? null : timerState.taskId);
   };
   if (timerState.running || timerHasProgress()) {
     confirmDestructive(
@@ -827,9 +970,29 @@ $("storage-warning-close")?.addEventListener("click", () => { els.storageWarning
 els.themeToggle.addEventListener("click", toggleTheme);
 $("guide-btn")?.addEventListener("click", openGuide);
 $("footer-guide")?.addEventListener("click", openGuide);
+$("footer-pro-support")?.addEventListener("click", () => {
+  scrollToSection(els.proSupport);
+});
+els.licenseForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const result = Core.attemptLicenseActivation(els.licenseInput?.value || "");
+  entitlement = result.entitlement;
+  persistEntitlement();
+  renderProSupport();
+  announce(licenseStatusMessage());
+  if (["empty", "invalid_format", "invalid_checksum"].includes(result.code)) els.licenseInput?.focus();
+});
+els.licenseReset?.addEventListener("click", () => {
+  entitlement = Core.sanitizeEntitlementState(null);
+  if (els.licenseInput) els.licenseInput.value = "";
+  storage.remove(KEYS.entitlement);
+  renderProSupport();
+  announce("License check state cleared. Current plan: Free.");
+  els.licenseInput?.focus();
+});
 $("brand-home")?.addEventListener("click", (event) => {
   event.preventDefault();
-  window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
   els.timerCard.setAttribute("tabindex", "-1");
   els.timerCard.focus({ preventScroll: true });
 });
@@ -870,12 +1033,7 @@ els.menu.addEventListener("click", (event) => {
   else if (name === "theme") { closeMenu({ returnFocus: false }); toggleTheme(); }
   else {
     closeMenu({ returnFocus: false });
-    const target = document.getElementById(name);
-    if (target) {
-      target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-      target.setAttribute("tabindex", "-1");
-      target.focus({ preventScroll: true });
-    }
+    scrollToSection(document.getElementById(name));
   }
 });
 document.addEventListener("click", (event) => {
@@ -888,18 +1046,29 @@ window.addEventListener("popstate", () => {
   else if (!els.menu.hidden) closeMenu({ fromPopState: true });
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") persistTimer();
-  else catchUpTimer();
+  if (document.visibilityState === "hidden") {
+    stopRenderLoop();
+    persistTimer();
+    // The browser releases the lock on hide anyway; release explicitly so
+    // no sentinel or status indicator outlives the visible page.
+    wakeLock.release();
+  } else {
+    catchUpTimer();
+    syncWakeLock();
+  }
 });
 window.addEventListener("focus", catchUpTimer);
 window.addEventListener("pageshow", (event) => {
   // Back/forward-cache restores freeze timers; catch up and re-arm the tick.
   if (event.persisted) applyTimerState();
   catchUpTimer();
+  startRenderLoop();
 });
 window.addEventListener("beforeunload", persistTimer);
 window.addEventListener("pagehide", () => {
+  stopRenderLoop();
   persistTimer();
+  wakeLock.release();
   hideUndo();
   if (audioCtx && audioCtx.state === "running") {
     const result = audioCtx.suspend();
@@ -940,6 +1109,7 @@ function init() {
   applyTimerState();
   renderTasks();
   renderActiveTask();
+  renderProSupport();
   registerServiceWorker();
 }
 init();

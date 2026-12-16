@@ -45,8 +45,7 @@ secondary and vivid glossy red for action.
 
 ## Competitor feature review
 
-Current Pomodoro competitors (for example Focus To-Do, Forest, Goodtime,
-Brain Focus, Focus Keeper) commonly offer: customizable focus/break lengths,
+Current Pomodoro competitors commonly offer: customizable focus/break lengths,
 task lists linked to sessions, detailed daily/weekly statistics and streaks,
 sound and vibration alerts, themes, and offline use. Several reserve history,
 reports, or customization for paid tiers.
@@ -85,3 +84,26 @@ server:
   exceed the captured session length, deadlines cannot sit years in the
   future, and task text is stripped of control and bidirectional-override
   characters before display.
+
+## Re-check additions — 2026-12-16
+
+- Screen Wake Lock API (MDN; Chrome for Developers, "Stay awake with the
+  Screen Wake Lock API"): `navigator.wakeLock.request("screen")` resolves to
+  a `WakeLockSentinel`; the browser releases it automatically when the page
+  hides, and requests can reject (invisible document, power saving, low
+  battery, permissions policy). A released sentinel cannot be reused, so
+  re-acquire on `visibilitychange` return and release manually when done.
+  Sources: https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API ,
+  https://developer.chrome.com/docs/capabilities/web-apis/wake-lock
+  Decision: a pure, Node-testable controller in `core.js` owns the sentinel,
+  a generation counter releases late-resolving requests after stop (no
+  zombie lock), system releases clear state without a re-request loop, and
+  every failure is a silent fallback. Default on, user-toggleable, status
+  shown only while actually held.
+- Per-task attribution decision: competitors link sessions to tasks, but the
+  crediting rule must be explicit. FocusForge captures the selected task at
+  first Start of a focus phase and persists it with the timer deadline, so
+  reload/catch-up credit the same task statistics credit. Auto-started focus
+  phases inherit through the break; manually started phases capture the
+  selection at Start. Totals are clamped like all stored data and travel in
+  export version 2; version 1 imports remain valid.

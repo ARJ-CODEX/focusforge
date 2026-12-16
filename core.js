@@ -15,6 +15,7 @@
     autoStartFocus: false,
     soundEnabled: true,
     notificationsEnabled: true,
+    keepScreenAwake: true,
   });
   const MODES = Object.freeze(["focus", "short", "long"]);
   const MODE_MAX_MINUTES = Object.freeze({ focus: 90, short: 30, long: 60 });
@@ -27,7 +28,34 @@
     stats: "focusforge.stats",
     theme: "focusforge.theme",
     timer: "focusforge.timer",
+    entitlement: "focusforge.entitlement",
   });
+  /*
+   * Pro/Support architecture. Current FocusForge features stay free.
+   * Planned Pro features are feature-flagged off until A.R.J configures a
+   * real payment provider and a license verifier. Sponsor and crypto values
+   * are deliberate null placeholders: no wallet address, checkout, or sponsor
+   * link is published in this build, and the UI must say so plainly.
+   */
+  const SUPPORT_CONFIG = Object.freeze({
+    sponsorUrl: null,
+    cryptoCheckoutUrl: null,
+    cryptoWalletAddress: null,
+    paymentProvider: null,
+    licenseVerifierConfigured: false,
+  });
+  const FEATURE_FLAGS = Object.freeze({
+    timer: Object.freeze({ tier: "free", available: true }),
+    tasks: Object.freeze({ tier: "free", available: true }),
+    statistics: Object.freeze({ tier: "free", available: true }),
+    history7Day: Object.freeze({ tier: "free", available: true }),
+    exportImport: Object.freeze({ tier: "free", available: true }),
+    wakeLock: Object.freeze({ tier: "free", available: true }),
+    advancedReports: Object.freeze({ tier: "pro", available: false }),
+    focusProfiles: Object.freeze({ tier: "pro", available: false }),
+    extendedInsights: Object.freeze({ tier: "pro", available: false }),
+  });
+  const LICENSE_KEY_PATTERN = /^FF-PRO-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})$/;
   const LEGACY_KEYS = Object.freeze({
     settings: "focusflow.settings",
     tasks: "focusflow.tasks",
@@ -65,6 +93,7 @@
       autoStartFocus: bool(raw.autoStartFocus, DEFAULT_SETTINGS.autoStartFocus),
       soundEnabled: bool(raw.soundEnabled, DEFAULT_SETTINGS.soundEnabled),
       notificationsEnabled: bool(raw.notificationsEnabled, DEFAULT_SETTINGS.notificationsEnabled),
+      keepScreenAwake: bool(raw.keepScreenAwake, DEFAULT_SETTINGS.keepScreenAwake),
     };
   }
   // Strict validation for the settings form: empty or out-of-range input is
@@ -93,6 +122,7 @@
         autoStartFocus: raw.autoStartFocus === true,
         soundEnabled: raw.soundEnabled !== false,
         notificationsEnabled: raw.notificationsEnabled !== false,
+        keepScreenAwake: raw.keepScreenAwake !== false,
       }),
       errors,
     };
@@ -113,6 +143,9 @@
         id,
         text,
         done: item.done === true,
+        // Per-task focus attribution, clamped like every other stored total.
+        focusMinutes: clampInt(item.focusMinutes, 0, 10000000, 0),
+        focusSessions: clampInt(item.focusSessions, 0, 100000, 0),
         createdAt: Number.isFinite(created) && created > 0 && created < 4102444800000 ? created : 0,
       });
     }
@@ -122,6 +155,24 @@
     let hash = 0;
     for (let i = 0; i < text.length; i++) hash = ((hash << 5) - hash + text.charCodeAt(i)) | 0;
     return hash;
+  }
+  // Credit completed focus phases to the task captured when each phase
+  // started. Pure and total: unknown/deleted task ids and non-focus phases
+  // are ignored, minutes are clamped per session, and totals stay bounded,
+  // so catch-up after a long absence can never inflate a task beyond the
+  // sessions statistics already credited.
+  function creditCompletedTasks(inputTasks, completed) {
+    const tasks = sanitizeTasks(inputTasks);
+    if (!Array.isArray(completed)) return tasks;
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    for (const entry of completed) {
+      if (!isPlainObject(entry) || entry.mode !== "focus") continue;
+      const task = typeof entry.taskId === "string" ? byId.get(entry.taskId) : undefined;
+      if (!task) continue;
+      task.focusMinutes = Math.min(10000000, task.focusMinutes + clampInt(entry.creditedFocusMin, 0, 90, 0));
+      task.focusSessions = Math.min(100000, task.focusSessions + 1);
+    }
+    return tasks;
   }
   function pad2(n) { return String(n).padStart(2, "0"); }
   function localDateKey(date = new Date()) {
@@ -254,10 +305,12 @@
     if (!Number.isFinite(remainingMs)) remainingMs = sessionDurationSec * 1000;
     remainingMs = Math.min(sessionDurationSec * 1000, Math.max(0, Math.round(remainingMs)));
     const started = input.started === true || running || remainingMs < sessionDurationSec * 1000;
-    if (running && !endTime) return { mode, running: false, started, endTime: null, remainingMs, sessionDurationSec, creditedFocusMin };
-    return { mode, running, started, endTime: running ? endTime : null, remainingMs, sessionDurationSec, creditedFocusMin };
+    // Task captured for attribution; hostile ids are cleaned like task ids.
+    const taskId = cleanText(input.taskId, 80) || null;
+    if (running && !endTime) return { mode, running: false, started, endTime: null, remainingMs, sessionDurationSec, creditedFocusMin, taskId };
+    return { mode, running, started, endTime: running ? endTime : null, remainingMs, sessionDurationSec, creditedFocusMin, taskId };
   }
-  function freshTimerState(mode, settings) {
+  function freshTimerState(mode, settings, taskId = null) {
     const sessionDurationSec = durationSeconds(settings, mode);
     return {
       mode,
@@ -267,6 +320,7 @@
       remainingMs: sessionDurationSec * 1000,
       sessionDurationSec,
       creditedFocusMin: mode === "focus" ? sanitizeSettings(settings).focusMin : 0,
+      taskId: cleanText(taskId, 80) || null,
     };
   }
   /*
@@ -296,12 +350,16 @@
       } else if (completedMode === "long") {
         stats = { ...stats, cycleSessions: 0 };
       }
-      completed.push({ mode: completedMode, completedAt, creditedFocusMin });
+      completed.push({ mode: completedMode, completedAt, creditedFocusMin, taskId: state.taskId || null });
       const nextMode = completedMode === "focus"
         ? nextModeAfterFocus(stats.cycleSessions, settings.sessionsBeforeLong)
         : "focus";
       const shouldAutoStart = completedMode === "focus" ? settings.autoStartBreaks : settings.autoStartFocus;
-      const next = freshTimerState(nextMode, settings);
+      // Attribution carries through a break into an auto-started focus phase
+      // (no user moment to re-pick a task). A paused focus phase captures the
+      // selected task when the user actually presses Start, so it starts null.
+      const carryTaskId = nextMode !== "focus" || shouldAutoStart ? state.taskId : null;
+      const next = freshTimerState(nextMode, settings, carryTaskId);
       if (shouldAutoStart) {
         next.running = true;
         next.started = true;
@@ -396,11 +454,162 @@
     }
     return migrated;
   }
+  /*
+   * Screen Wake Lock controller (MDN / Chrome capabilities guidance):
+   * request only while wanted and visible, keep the sentinel, release on
+   * stop, and re-request on visibility return because the browser releases
+   * the lock when the page hides. Unsupported API, insecure context, low
+   * battery, or a rejected request are silent fallbacks: the timer is never
+   * blocked. A generation counter ensures a request that resolves after the
+   * timer stopped is released immediately instead of leaking a zombie lock.
+   */
+  function createWakeLockController(options = {}) {
+    const nav = options.navigator || null;
+    const doc = options.document || null;
+    const isWanted = typeof options.isWanted === "function" ? options.isWanted : () => false;
+    const onChange = typeof options.onChange === "function" ? options.onChange : () => {};
+    let sentinel = null;
+    let pending = false;
+    let generation = 0;
+    function notify() { try { onChange(Boolean(sentinel && !sentinel.released)); } catch { /* UI only */ } }
+    function supported() {
+      return Boolean(nav && nav.wakeLock && typeof nav.wakeLock.request === "function");
+    }
+    function releaseSentinel(lock) {
+      try {
+        const result = lock && lock.release();
+        if (result && typeof result.catch === "function") result.catch(() => {});
+      } catch { /* Already released by the system. */ }
+    }
+    function release() {
+      generation += 1;
+      const lock = sentinel;
+      sentinel = null;
+      if (lock) releaseSentinel(lock);
+      notify();
+    }
+    function sync() {
+      const visible = !doc || doc.visibilityState === "visible";
+      if (!isWanted() || !visible || !supported()) { release(); return Promise.resolve(false); }
+      if (sentinel && !sentinel.released) return Promise.resolve(true);
+      if (pending) return Promise.resolve(false);
+      pending = true;
+      const gen = generation;
+      let request;
+      try { request = nav.wakeLock.request("screen"); }
+      catch { pending = false; notify(); return Promise.resolve(false); }
+      return Promise.resolve(request).then((lock) => {
+        pending = false;
+        const stillVisible = !doc || doc.visibilityState === "visible";
+        if (gen !== generation || !isWanted() || !stillVisible) {
+          releaseSentinel(lock);
+          notify();
+          return false;
+        }
+        sentinel = lock;
+        if (lock && typeof lock.addEventListener === "function") {
+          lock.addEventListener("release", () => {
+            // System release (hide, low battery): clear only our own sentinel
+            // and do not re-request in a loop; visibility return re-syncs.
+            if (sentinel === lock) { sentinel = null; notify(); }
+          });
+        }
+        notify();
+        return true;
+      }).catch(() => { pending = false; notify(); return false; });
+    }
+    return {
+      sync, release, supported,
+      get held() { return Boolean(sentinel && !sentinel.released); },
+    };
+  }
+  function normalizeLicenseKey(value) {
+    if (typeof value !== "string") return "";
+    return value.replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+      .trim().toUpperCase().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 64);
+  }
+  function licenseChecksum(payload) {
+    // Format checksum only. It catches typing errors; it is not proof of
+    // purchase and must never grant an entitlement by itself.
+    const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let sum = 0;
+    for (let i = 0; i < payload.length; i++) {
+      const value = alphabet.indexOf(payload[i]);
+      if (value < 0) return "";
+      sum = (sum + value * (i + 3)) % 36;
+    }
+    return alphabet[sum];
+  }
+  function validateLicenseKeyFormat(value) {
+    const key = normalizeLicenseKey(value);
+    if (!key) return { valid: false, code: "empty", normalized: key };
+    const match = LICENSE_KEY_PATTERN.exec(key);
+    if (!match) return { valid: false, code: "invalid_format", normalized: key };
+    const payload = match.slice(1).join("");
+    if (licenseChecksum(payload.slice(0, -1)) !== payload.at(-1)) {
+      return { valid: false, code: "invalid_checksum", normalized: key };
+    }
+    return { valid: true, code: "format_valid", normalized: key };
+  }
+  function entitlementFeatures(plan) {
+    const features = {};
+    for (const [name, flag] of Object.entries(FEATURE_FLAGS)) {
+      features[name] = flag.available && (flag.tier === "free" || plan === "pro");
+    }
+    return features;
+  }
+  function sanitizeEntitlementState(input, config = SUPPORT_CONFIG) {
+    const raw = isPlainObject(input) ? input : {};
+    const verifierConfigured = isPlainObject(config) && config.licenseVerifierConfigured === true;
+    // Stored local state is not trusted proof of purchase. Without a
+    // configured verifier, every stored Pro claim is downgraded to Free.
+    const verifiedPro = verifierConfigured && raw.plan === "pro" && raw.status === "active" && raw.verified === true;
+    const allowedStatuses = ["not_activated", "format_valid_unverified", "invalid_format", "invalid_checksum", "empty"];
+    let status = allowedStatuses.includes(raw.status) ? raw.status : "not_activated";
+    if (verifiedPro) status = "active";
+    else if (raw.plan === "pro" || raw.status === "active") status = "format_valid_unverified";
+    const updatedAt = Number(raw.updatedAt);
+    return {
+      plan: verifiedPro ? "pro" : "free",
+      status,
+      verified: verifiedPro,
+      source: verifiedPro ? "license" : "free",
+      updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 && updatedAt < 4102444800000 ? updatedAt : 0,
+      features: entitlementFeatures(verifiedPro ? "pro" : "free"),
+    };
+  }
+  function hasFeature(entitlement, feature) {
+    return sanitizeEntitlementState(entitlement).features[feature] === true;
+  }
+  function attemptLicenseActivation(value, config = SUPPORT_CONFIG, now = Date.now()) {
+    const validation = validateLicenseKeyFormat(value);
+    if (!validation.valid) {
+      return {
+        ok: false,
+        code: validation.code,
+        entitlement: sanitizeEntitlementState({ status: validation.code, updatedAt: now }, config),
+      };
+    }
+    if (!isPlainObject(config) || config.licenseVerifierConfigured !== true) {
+      return {
+        ok: false,
+        code: "verifier_not_configured",
+        entitlement: sanitizeEntitlementState({ status: "format_valid_unverified", updatedAt: now }, config),
+      };
+    }
+    // A future verifier must cryptographically verify the signed key or ask
+    // an A.R.J service before this branch may return an active entitlement.
+    return {
+      ok: false,
+      code: "verification_required",
+      entitlement: sanitizeEntitlementState({ status: "format_valid_unverified", updatedAt: now }, config),
+    };
+  }
   function buildExport(data, exportedAt = new Date().toISOString()) {
     const raw = isPlainObject(data) ? data : {};
     return {
       app: "FocusForge",
-      version: 1,
+      version: 2,
       exportedAt,
       settings: sanitizeSettings(raw.settings),
       tasks: sanitizeTasks(raw.tasks),
@@ -431,5 +640,8 @@
     weeklyHistory, durationSeconds, nextModeAfterFocus, skipTargetMode, freshTimerState,
     advanceExpiredTimer, remainingMsAt, formatTime, shouldHandleShortcut,
     createSafeStorage, migrateLegacyStorage, buildExport, parseImport,
+    creditCompletedTasks, createWakeLockController,
+    SUPPORT_CONFIG, FEATURE_FLAGS, normalizeLicenseKey, validateLicenseKeyFormat,
+    sanitizeEntitlementState, hasFeature, attemptLicenseActivation,
   };
 });

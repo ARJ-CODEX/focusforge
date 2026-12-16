@@ -17,22 +17,36 @@
 
 **Live demo:** [arj-codex.github.io/focusforge](https://arj-codex.github.io/focusforge)
 
+**By A.R.J** · [github.com/ARJ-CODEX](https://github.com/ARJ-CODEX) · [Repository](https://github.com/ARJ-CODEX/focusforge)
+
 ## Features
 
 - Pomodoro focus, short-break, and long-break phases with automatic transitions and a visible session-cycle indicator
 - Persistent running and paused timer state across reloads, background tabs, and back/forward-cache restores
 - Bounded catch-up after the page returns, without letting sound or notification failures block completion
 - Confirmation before discarding a phase with progress or unsaved settings changes
-- Task tracker with a pinned current task, delete/clear-completed undo, and full keyboard operation
+- Task tracker with a pinned current task, delete/clear-completed undo, full keyboard operation, and per-task focus minutes/session attribution captured at session start (preserved through pause, reload, and catch-up)
+- Optional Screen Wake Lock while a phase runs, with visible held status, release on pause/hide/exit, re-acquire on return, and silent fallback where unsupported
 - Local-calendar daily sessions, focus minutes, day streak, and a free 7-day focus history chart
 - JSON export, validated import, and clear-all-data controls; a warning appears if browser storage is unavailable or full
 - Dark and light themes; first visit follows the system preference, then the chosen theme is saved
 - Optional completion chime, vibration, and service-worker notifications where the browser supports them
 - Clear menu, Back, and Close navigation, including Escape and browser Back for overlays and dialogs
 - Complete user guide inside the app and in [GUIDE.md](GUIDE.md)
+- Clear Pro & Support section: current features stay free, planned Pro extras are feature-flagged off, and sponsor/crypto options are disabled placeholders until A.R.J configures them
 - Branded PNG statistics share card
 - Installable/offline-ready PWA shell (including the guide and all icon formats) after the first successful load over HTTPS or localhost
 - Responsive, touch-friendly controls, strict Content Security Policy, and reduced-motion support
+
+## Pro & Support
+
+FocusForge is free and genuinely useful as it is: the timer, tasks, statistics, 7-day history, offline use, export/import, notifications, and screen wake lock are included free and are not locked behind Pro.
+
+Planned Pro extras (advanced focus reports, saved focus profiles, and extended long-term insights) are **not available yet** and are feature-flagged off in this build.
+
+Sponsor and crypto payment options are **not configured yet**. This build publishes no sponsor link, checkout, payment provider, or crypto wallet address. The Sponsor and Crypto buttons in the app are disabled placeholders only; they do not open a checkout and cannot take a payment. Do not send crypto to any address claiming to represent FocusForge unless A.R.J publishes it in an official update.
+
+License activation is also **not available yet**, because A.R.J has not configured a license verifier. The in-app license form validates only key format/checksum (`FF-PRO-XXXX-XXXX-XXXX-XXXX`) and clearly keeps the plan on Free; a valid format alone grants nothing, charges nothing, sends the key nowhere, and the key itself is not stored. Entitlement/feature-flag architecture is in `core.js` (`FEATURE_FLAGS`, `SUPPORT_CONFIG`, `sanitizeEntitlementState`, `attemptLicenseActivation`) so a real A.R.J payment provider and signed-key verifier can be configured later without locking today's free features.
 
 ## Getting Started
 
@@ -60,7 +74,7 @@ Shortcuts are ignored while typing, while a menu/dialog is open, with modifier k
 
 ## Tests
 
-The dependency-free Node test suite covers timer catch-up, local dates, streaks, storage migration/sanitization, shortcut scoping, security regressions, PWA files, navigation, animation, and performance-sensitive rendering rules:
+The dependency-free Node test suite covers timer catch-up, per-task attribution, wake-lock lifecycle/races/fallbacks, local dates, streaks, storage migration/sanitization, Pro entitlement/license-format validation and honest payment placeholders, shortcut scoping, security regressions, PWA files, navigation, animation, and performance-sensitive rendering rules:
 
 ```bash
 node --check core.js
@@ -76,7 +90,7 @@ node --test
 focusforge/
 ├── index.html              # Markup and navigation
 ├── style.css               # FORGE identity, motion, responsive layout
-├── core.js                 # Pure timer/date/storage logic
+├── core.js                 # Pure timer/date/storage/entitlement logic
 ├── app.js                  # Browser UI and platform integration
 ├── guide.js                # Complete in-app user guide
 ├── GUIDE.md                # Complete user guide in the repository
@@ -93,7 +107,7 @@ focusforge/
 
 ## Privacy
 
-FocusForge stores settings, tasks, statistics (including up to 366 days of daily history), theme, and timer state in browser `localStorage` on the user's device. It does not send that data to a server. Export a JSON backup from Settings before clearing site data; clearing site data or using Clear all data removes it.
+FocusForge stores settings, tasks, statistics (including up to 366 days of daily history), theme, timer state, and license check state (plan/status only, never a license key) in browser `localStorage` on the user's device. Exported backups do not include license or entitlement state. It does not send that data to a server. Export a JSON backup from Settings before clearing site data; clearing site data or using Clear all data removes it.
 
 ## License and Branding
 

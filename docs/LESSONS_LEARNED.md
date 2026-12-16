@@ -82,3 +82,56 @@ This note records audit findings, decisions, fixes, and reusable rules for futur
 16. **Silent failure is data loss.** Quota errors, invalid form values, unsaved settings, and destructive navigation all need visible feedback or confirmation — but only when something would actually be lost.
 17. **Best-effort platform APIs need bounds.** `serviceWorker.ready` can hang forever; race it with a timeout. Disconnect audio nodes, suspend on page hide, and clear undo timers so nothing outlives its purpose.
 18. **History must be designed, not accumulated.** Daily counters roll over into a bounded, sanitized history record; weekly views merge today from the authoritative counters.
+
+## Re-check additions — 2026-12-16
+
+19. **Attribution must be captured, not inferred at completion.** Crediting
+    whichever task is selected when a phase ends mis-credits after selection
+    changes, reloads, and catch-up. Capture the task id with the persisted
+    timer at first Start; define carry rules for auto-started vs manually
+    started phases explicitly.
+20. **Async platform locks need a generation guard.** A wake-lock request
+    that resolves after pause/hide would leak a zombie lock if stored
+    unconditionally. Compare generations and release stale sentinels;
+    treat system release as state clearing, not a re-request trigger.
+21. **Best-effort APIs belong in pure controllers.** Putting the wake-lock
+    lifecycle in `core.js` with injected navigator/document made races and
+    fallbacks unit-testable in Node without a browser.
+
+## Pro & Support additions — 2026-12-16
+
+22. **A checksum is not a license.** Format/checksum validation catches typing
+    errors only. Without a configured A.R.J verifier (signed keys or a trusted
+    service), activation must stay honestly unavailable and stored local Pro
+    claims must be downgraded to Free.
+23. **Placeholders must not look payable.** Until A.R.J supplies a sponsor link,
+    payment provider, or wallet address, support controls stay disabled and
+    labelled "not configured yet", with an anti-scam warning. Never invent a
+    wallet address or fake checkout.
+24. **Do not lock yesterday's free features to sell Pro.** Keep current useful
+    features in the free tier; feature-flag genuinely new planned extras off
+    until they exist and can be verified.
+25. **Never store the license key.** Persist only sanitized plan/status
+    metadata, exclude entitlement state from backups, and provide a clear
+    reset path.
+
+## Animation and performance audit — 2026-12-16
+
+26. **Interpolate progress from the deadline with rAF, not interval + CSS
+    transition.** Updating a ring once per second with a 0.3 s transition
+    stalls for 0.7 s of every second, and a transition restarted by a
+    drifting interval adds lag and jitter. One rAF loop writing bar and ring
+    together, gated by a sub-pixel progress threshold, is smooth for short
+    phases and near-idle for long ones. Keep a slow interval only as the
+    expiry detector for hidden-tab throttling.
+27. **Reduced motion means no continuous loop, not just shorter CSS.**
+    Gate the rAF loop and progress writes on the media query, listen for
+    live changes, and step progress once per second. Verify in Chromium with
+    reduced-motion emulation by counting style writes.
+28. **Entrance animations must not replay on re-render.** Recreating list DOM
+    restarts CSS animations on every row; mark only the newly added row and
+    consume the mark after one render.
+29. **Measure jank against a same-session idle baseline.** Shared-CPU
+    headless environments drop frames even on `about:blank`; median frame
+    time, write counts per delivered frame, and step size relative to frame
+    gaps separate app jank from environment noise.
