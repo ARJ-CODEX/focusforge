@@ -83,7 +83,7 @@ test("PWA manifest, SVG icon, and service worker are complete", () => {
   assert.match(app, /serviceWorker\.register\("sw\.js"\)/);
   assert.match(sw, /notificationclick/);
   assert.match(sw, /request\.mode === "navigate"/);
-  assert.match(sw, /focusforge-v8/);
+  assert.match(sw, /focusforge-v9/);
 });
 
 test("theme follows system first and README claims match implementation", () => {

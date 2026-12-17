@@ -118,5 +118,5 @@ test("README and guides explain free plan, placeholders, and license limits", ()
     assert.match(text, /license verifier/);
     assert.match(text, /not locked behind Pro/);
   }
-  assert.match(read("sw.js"), /focusforge-v8/);
+  assert.match(read("sw.js"), /focusforge-v9/);
 });
