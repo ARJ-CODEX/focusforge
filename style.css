@@ -1074,3 +1074,9 @@ body[data-mode="focus"] .ring-fill { stroke: #E50914; }
    scales with the user's font size, so this adapts automatically. */
 .mode-btn { flex: 1 1 5.2rem; }
 .app { max-width: min(520px, 100%); }
+
+/* A.R.J English locale template */
+input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"] {
+  direction: ltr; text-align: left;
+  font-variant-numeric: lining-nums tabular-nums;
+}
