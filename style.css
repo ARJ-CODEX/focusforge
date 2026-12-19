@@ -845,7 +845,7 @@ body[data-mode="focus"] .ring-fill { stroke: #E50914; }
   display: inline-flex; align-items: center; min-height: 44px; padding: 10px 4px;
 }
 .undo-toast {
-  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 70;
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 40;
   display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px);
   border: 1px solid rgb(201 150 44 / .55); border-radius: 999px;
   background: linear-gradient(155deg, #26262E, #0A0A0C); color: #F5F0DF;
@@ -1080,3 +1080,10 @@ input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"] {
   direction: ltr; text-align: left;
   font-variant-numeric: lining-nums tabular-nums;
 }
+
+/* Qwen next4 recheck: modal scroll lock, wrap, overscroll, focus contrast */
+body.modal-open { overflow: hidden; }
+.modal, .arj-guide-panel, .app-menu { overscroll-behavior: contain; }
+.modal-actions, .menu-header { flex-wrap: wrap; }
+[data-theme="light"] :focus-visible { outline-color: #B3001B; }
+.brand-name { margin: 0; }

@@ -1,7 +1,7 @@
 /* FocusForge service worker: offline shell + persistent notifications. */
 "use strict";
 
-const CACHE = "focusforge-v9";
+const CACHE = "focusforge-v10";
 // Required shell: without these the app cannot run offline, so a failure
 // here fails the install and the previous worker keeps serving.
 // Optional assets (icons): one missing or renamed icon must never break
@@ -13,6 +13,7 @@ const REQUIRED_SHELL = [
   "core.js",
   "app.js",
   "guide.js",
+  "locale-en.js",
   "manifest.webmanifest",
 ];
 const OPTIONAL_SHELL = [
@@ -91,16 +92,17 @@ self.addEventListener("fetch", (event) => {
   // Only the known shell is cached/served from cache; anything else on
   // this origin passes through untouched.
   if (!isShellRequest(url)) return;
-  // Stale-while-revalidate for the small static shell.
-  event.respondWith(
-    cacheMatch(request).then((cached) => {
-      const network = fetch(request).then((response) => {
-        event.waitUntil(cachePut(request, response));
-        return response;
-      }).catch(() => cached || new Response("", { status: 504, statusText: "Offline" }));
-      return cached || network;
-    })
-  );
+  // Network-first for the small static shell so HTML/JS/CSS never
+  // version-skew after a deploy; cache is the offline fallback.
+  const network = fetch(request).then((response) => {
+    event.waitUntil(cachePut(request, response));
+    return response;
+  }).catch(async () => {
+    const cached = await cacheMatch(request);
+    return cached || new Response("", { status: 504, statusText: "Offline" });
+  });
+  event.waitUntil(network.catch(() => {}));
+  event.respondWith(network);
 });
 
 self.addEventListener("notificationclick", (event) => {

@@ -156,7 +156,7 @@ test("export/import round-trips and hostile imports are sanitized", () => {
   assert.equal(Core.parseImport({ app: "OtherApp", tasks: [] }), null);
   assert.equal(Core.parseImport("nope"), null);
   assert.equal(Core.parseImport({}), null);
-  const hostile = Core.parseImport({ tasks: [{ id: "x", text: "ok" }], selectedTaskId: "missing", settings: { focusMin: 9999 } });
+  const hostile = Core.parseImport({ app: "FocusForge", version: 2, theme: "dark", stats: {}, tasks: [{ id: "x", text: "ok" }], selectedTaskId: "missing", settings: { focusMin: 9999 } });
   assert.equal(hostile.selectedTaskId, null);
   assert.equal(hostile.settings.focusMin, 90);
 });
@@ -229,7 +229,7 @@ test("in-app guide is structured, complete, and in sync with GUIDE.md", () => {
   const guide = read("guide.js");
   const guideMd = read("GUIDE.md");
   assert.doesNotMatch(guide, /innerHTML|createElement\('style'\)|arj-guide-button/);
-  assert.match(guide, /textContent = text/);
+  assert.match(guide, /span\.textContent = part/);
   for (const heading of ["Start a focus session", "Timer behavior", "Tasks", "Statistics and streaks",
     "Settings", "Sound and notifications", "Navigation and keyboard",
     "Your data: export, import, and clear", "Install and offline use", "Troubleshooting", "Privacy and license"]) {

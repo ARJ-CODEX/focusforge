@@ -85,10 +85,11 @@
   // text cannot spoof its own display (Trojan-source style attacks).
   function cleanText(value, maxLength = 120) {
     if (typeof value !== "string") return "";
-    return value
+    const cleaned = value
       .replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
-      .trim()
-      .slice(0, maxLength);
+      .trim();
+    // Slice by code points so a surrogate pair is never split at the cap.
+    return [...cleaned].slice(0, maxLength).join("");
   }
   function sanitizeSettings(input) {
     const raw = isPlainObject(input) ? input : {};
@@ -140,12 +141,16 @@
     if (!Array.isArray(input)) return [];
     const seen = new Set();
     const out = [];
-    for (const item of input.slice(0, MAX_TASKS)) {
+    for (const item of input) {
+      if (out.length >= MAX_TASKS) break;
       if (!isPlainObject(item)) continue;
       const text = cleanText(item.text, 120);
       if (!text) continue;
       let id = cleanText(item.id, 80);
-      if (!id || seen.has(id)) id = `task-${out.length + 1}-${Math.abs(hashCode(text + out.length))}`;
+      if (!id || seen.has(id)) {
+        let n = out.length + 1;
+        do { id = `task-${n}-${Math.abs(hashCode(text + n))}`; n += 1; } while (seen.has(id));
+      }
       seen.add(id);
       const created = Number(item.createdAt);
       out.push({
@@ -175,7 +180,7 @@
     if (!Array.isArray(completed)) return tasks;
     const byId = new Map(tasks.map((t) => [t.id, t]));
     for (const entry of completed) {
-      if (!isPlainObject(entry) || entry.mode !== "focus") continue;
+      if (!isPlainObject(entry) || entry.mode !== "focus" || entry.alreadyCredited) continue;
       const task = typeof entry.taskId === "string" ? byId.get(entry.taskId) : undefined;
       if (!task) continue;
       task.focusMinutes = Math.min(10000000, task.focusMinutes + clampInt(entry.creditedFocusMin, 0, 90, 0));
@@ -204,7 +209,10 @@
   function sanitizeHistory(input, today) {
     const out = {};
     if (!isPlainObject(input)) return out;
-    const keys = Object.keys(input).filter((k) => parseDateKey(k)).sort();
+    // Future-dated entries (clock travel / hostile import) must not evict
+    // real history from the bounded window.
+    const realToday = localDateKey();
+    const keys = Object.keys(input).filter((k) => parseDateKey(k) && k <= realToday).sort();
     for (const key of keys.slice(-MAX_HISTORY_DAYS)) {
       const entry = isPlainObject(input[key]) ? input[key] : {};
       const sessions = clampInt(entry.sessions, 0, 100000, 0);
@@ -226,6 +234,11 @@
       // Completed focus sessions in the current long-break cycle. Legacy
       // records without the field start a fresh cycle rather than guessing.
       cycleSessions: clampInt(raw.cycleSessions, 0, 8, 0),
+      // Idempotency journal: phase keys already credited, so a partial
+      // write (stats saved, timer not) can never credit a session twice.
+      creditedPhases: Array.isArray(raw.creditedPhases)
+        ? raw.creditedPhases.filter((k) => typeof k === "string" && k.length <= 64).slice(-64)
+        : [],
       history: sanitizeHistory(raw.history, today),
     };
     if (stats.date !== today) {
@@ -260,8 +273,8 @@
     const completionDay = localDateKey(new Date(completedAt));
     let stats = sanitizeStats(inputStats, completionDay);
     const credited = clampInt(creditedMinutes, 0, 90, 0);
-    stats.sessions += 1;
-    stats.focusMinutes += credited;
+    stats.sessions = Math.min(100000, stats.sessions + 1);
+    stats.focusMinutes = Math.min(10000000, stats.focusMinutes + credited);
     stats.cycleSessions = Math.min(8, stats.cycleSessions + 1);
     stats.history[completionDay] = { sessions: stats.sessions, focusMinutes: stats.focusMinutes };
     if (stats.lastFocusDay && stats.lastFocusDay > completionDay) {
@@ -376,12 +389,17 @@
       const completedMode = state.mode;
       const completedAt = state.endTime;
       const creditedFocusMin = state.creditedFocusMin;
-      if (completedMode === "focus") {
-        stats = recordFocusSession(stats, creditedFocusMin, completedAt);
-      } else if (completedMode === "long") {
-        stats = { ...stats, cycleSessions: 0 };
+      const phaseKey = `${completedMode}:${completedAt}`;
+      const alreadyCredited = Array.isArray(stats.creditedPhases) && stats.creditedPhases.includes(phaseKey);
+      if (!alreadyCredited) {
+        if (completedMode === "focus") {
+          stats = recordFocusSession(stats, creditedFocusMin, completedAt);
+        } else if (completedMode === "long") {
+          stats = { ...stats, cycleSessions: 0 };
+        }
+        stats = { ...stats, creditedPhases: [...(stats.creditedPhases || []), phaseKey].slice(-64) };
       }
-      completed.push({ mode: completedMode, completedAt, creditedFocusMin, taskId: state.taskId || null });
+      completed.push({ mode: completedMode, completedAt, creditedFocusMin, taskId: state.taskId || null, alreadyCredited });
       const nextMode = completedMode === "focus"
         ? nextModeAfterFocus(stats.cycleSessions, settings.sessionsBeforeLong)
         : "focus";
@@ -458,17 +476,22 @@
   }
   /*
    * Preserve a corrupt stored value under a quarantine key before any
-   * fallback overwrites the original. The first corrupt copy wins, so
-   * repeated boots cannot replace the preserved evidence with newer junk.
+   * fallback overwrites the original. Distinct corrupt values rotate
+   * through bounded quarantine keys so newer data is preserved too.
    * Returns true when a preserved copy exists afterwards.
    */
   function quarantineCorruptValue(storage, key) {
     const safe = createSafeStorage(storage);
     const raw = safe.get(key);
     if (raw === null) return false;
-    const quarantineKey = `${key}.corrupt-backup`;
-    if (safe.get(quarantineKey) !== null) return true;
-    return safe.set(quarantineKey, raw);
+    // Preserve THIS corrupt value: an older backup of a different value
+    // does not count. Rotate through a bounded set of quarantine keys.
+    for (const suffix of [".corrupt-backup", ".corrupt-backup-2", ".corrupt-backup-3"]) {
+      const existing = safe.get(`${key}${suffix}`);
+      if (existing === raw) return true;
+      if (existing === null) return safe.set(`${key}${suffix}`, raw);
+    }
+    return false;
   }
   function isValidLegacyValue(name, value) {
     if (name === "theme") return value === "dark" || value === "light";
@@ -555,6 +578,9 @@
         if (gen !== generation || !isWanted() || !stillVisible) {
           releaseSentinel(lock);
           notify();
+          // A release+re-want during the pending request must not leave
+          // the screen unheld until the next visibility event.
+          if (isWanted() && stillVisible) return sync();
           return false;
         }
         sentinel = lock;
@@ -671,8 +697,14 @@
   }
   function parseImport(input, today = localDateKey()) {
     if (!isPlainObject(input)) return null;
-    if (input.app !== undefined && input.app !== "FocusForge") return null;
-    if (!("settings" in input) && !("tasks" in input) && !("stats" in input)) return null;
+    // A backup must identify itself and carry every section its version
+    // promises; a partial or foreign JSON must never wipe missing
+    // sections back to defaults.
+    if (input.app !== "FocusForge") return null;
+    if (input.version !== 1 && input.version !== 2) return null;
+    if (!isPlainObject(input.settings) || !Array.isArray(input.tasks)) return null;
+    if (input.version === 2 && (!isPlainObject(input.stats)
+      || (input.theme !== "dark" && input.theme !== "light"))) return null;
     const tasks = sanitizeTasks(input.tasks);
     const selected = typeof input.selectedTaskId === "string" ? input.selectedTaskId : null;
     return {

@@ -30,7 +30,7 @@ test("multi-tab deletions and clear-all are adopted, never resurrected", () => {
   assert.match(app, /const external = adoptExternalState\(\);\s*\n\s*if \(external\.timer && !\(timerState\.running/);
   // Undo merges into the current list instead of restoring a snapshot.
   assert.doesNotMatch(app, /tasks = previous;/);
-  assert.match(app, /removed\.filter\(\(t\) => !present\.has\(t\.id\)\)/);
+  assert.match(app, /for \(const \{ t, index \} of removed\)/);
   // Clear-all does not immediately rewrite a timer key over the clear.
   assert.match(app, /lastPersistedTimerFingerprint = timerFingerprint\(timerState\);\s*\n\s*hideUndo\(\);/);
   assert.match(app, /let removedAll = true;/);

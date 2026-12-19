@@ -22,10 +22,10 @@
     <header class="header">
       <a class="brand" href="./" id="brand-home" aria-label="FocusForge home">
         <span class="brand-icon" aria-hidden="true">⚡</span>
-        <span class="brand-name">Focus<span class="brand-accent">Forge</span></span>
+        <h1 class="brand-name">Focus<span class="brand-accent">Forge</span></h1>
       </a>
       <div class="header-actions">
-        <button id="menu-btn" class="icon-btn" type="button" title="Menu" aria-label="Open menu" aria-haspopup="true" aria-expanded="false" aria-controls="app-menu"><span aria-hidden="true">☰</span></button>
+        <button id="menu-btn" class="icon-btn" type="button" title="Menu" aria-label="Open menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-menu"><span aria-hidden="true">☰</span></button>
         <button id="guide-btn" class="icon-btn" type="button" title="Complete user guide (G)" aria-label="Open complete user guide"><span aria-hidden="true">📖</span></button>
         <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Open settings"><span aria-hidden="true">⚙️</span></button>
         <button id="theme-toggle" class="icon-btn" type="button" title="Toggle theme" aria-label="Toggle light or dark theme">
@@ -51,7 +51,7 @@
         <button type="button" data-menu-action="stats-section">📊 Stats</button>
         <button type="button" data-menu-action="guide">📖 Guide</button>
         <button type="button" data-menu-action="settings">⚙️ Settings</button>
-        <button type="button" data-menu-action="share">📸 Share stats</button>
+        <button type="button" data-menu-action="share">📸 Stats card</button>
         <button type="button" data-menu-action="export">⬇ Export data</button>
         <button type="button" data-menu-action="pro-support-section">⭐ Pro &amp; Support</button>
         <button type="button" data-menu-action="theme">🌗 Theme</button>
@@ -77,7 +77,7 @@
           <span class="ring-bolt">⚡</span>
         </div>
         <p class="phase-label" id="phase-label">Ready to focus</p>
-        <p class="time-display" id="time-display" role="timer" aria-label="Time remaining">25:00</p>
+        <p class="time-display" id="time-display" role="timer">25:00</p>
         <div class="cycle-dots" id="cycle-dots" role="img" aria-label="Session cycle" title="Completed focus sessions before a long break"></div>
         <p class="active-task" id="active-task" hidden></p>
         <p class="wake-lock-status" id="wake-lock-status" hidden>Screen stays awake while the timer runs</p>

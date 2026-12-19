@@ -2,6 +2,10 @@
 
 Official downloads: https://github.com/ARJ-CODEX/focusforge/releases
 
+## [1.0.2] - 2026-12-19
+
+- Idempotent session credit, clock-jump, import validation, quarantine rotation, focus/modal/scroll, service-worker shell completeness, exit handling, and documentation alignment fixes from supplementary review.
+
 ## [1.0.1] - 2026-12-17
 
 - Back law: Back on the main screen and closing the desktop window now ask Stay or Exit first, with a clear warning when unsaved work or a running operation would be lost. Internal Back stays immediate unless a form has unsaved changes.

@@ -6,7 +6,7 @@
 
   const SECTIONS = [
     ["Back button and exiting", ["Back inside the app returns to the previous screen or closes the open dialog immediately. If a form has unsaved changes, or an operation is running, Back first asks whether to discard or keep editing. On the main (root) screen, the Android Back button and closing the desktop window ask Stay or Exit before the app closes, with a clear warning when unsaved work or a running operation would be lost."]],
-    ["Download", ["Current version: 1.0.1 (2026-12-17)", "Official downloads: GitHub Releases: https://github.com/ARJ-CODEX/focusforge/releases (tag v1.0.1)", "Version 1.0.1 is a native Android release by A.R.J. Download FocusForge-1.0.1-android.apk from the official GitHub Releases page above; it is signed with the A.R.J Android release key. There is no Web/PWA release.", "Verify before installing", "Download only from the official GitHub Releases page above. Verify the SHA-256 checksum of every downloaded asset against SHA256SUMS published with this release before installing; checksum verification does not replace code signing. No Pro checkout, sponsor link, crypto gateway, or wallet address is configured in this release, and no payment is taken in the app. The free version is complete. See CHANGELOG.md for version history and update notes. Back up or export your data before updating when the app provides an export option."]],
+    ["Download", ["Current version: 1.0.2 (2026-12-19)", "Official downloads: GitHub Releases: https://github.com/ARJ-CODEX/focusforge/releases (tag v1.0.2)", "Version 1.0.2 is a native Android release by A.R.J. Download FocusForge-1.0.2-android.apk from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.", "Verify before installing", "Download only from the official GitHub Releases page above. Verify the SHA-256 checksum of every downloaded asset against SHA256SUMS published with this release before installing; checksum verification does not replace code signing. No Pro checkout, sponsor link, crypto gateway, or wallet address is configured in this release, and no payment is taken in the app. The free version is complete. See CHANGELOG.md for version history and update notes. Back up or export your data before updating when the app provides an export option."]],
     ["Start a focus session", [
       "Add a task, select it so it appears as the current task, review the timer settings, then press Start.",
       "Use the Focus, Short Break, and Long Break tabs to choose a phase. Switching, skipping, or resetting a phase with progress asks for confirmation first, so a session is never discarded by one accidental tap. Skipping also offers Undo for a few seconds, restoring the skipped phase with the time it had left.",
@@ -43,7 +43,7 @@
       "A web app cannot guarantee an alarm while the browser or device is fully closed. If a phase ends while FocusForge is away, it catches up and alerts on return where the platform allows.",
     ]],
     ["Navigation and keyboard", [
-      "Use the menu for Timer, Tasks, Stats, Guide, Settings, Share stats, Export data, Pro & Support, and Theme. Every dialog provides Back and Close controls, Escape closes it, and browser Back closes overlays.",
+      "Use the menu for Timer, Tasks, Stats, Guide, Settings, Stats card, Export data, Pro & Support, and Theme. Every dialog provides Back and Close controls, Escape closes it, and browser Back closes overlays.",
       "Shortcuts: Space starts, pauses, or resumes; S skips; R resets; G opens this guide; Escape closes a menu or dialog. Shortcuts are ignored while typing, while a dialog or this guide is open, with modifier keys, or when focus is on a button or link. Browser Back closes the topmost menu, guide, Settings, or confirmation instead of leaving the app.",
     ]],
     ["Your data: export, import, and clear", [
@@ -53,7 +53,7 @@
       "Data from the earlier FocusFlow storage keys is migrated once, without overwriting newer FocusForge data. Corrupt legacy values are left in place for manual recovery instead of being deleted.",
     ]],
     ["Install and offline use", [
-      "Serve or open FocusForge over HTTPS (or localhost) and use the browser install or Add to Home Screen action where available.",
+      "The official release is the Android APK. The web demo preview can be opened over HTTPS (or localhost) and added to the home screen where the browser offers it; it is a preview shell, not a separate release.",
       "After the first successful load, the app shell, guide, and icons are cached for offline use. A missing icon file cannot break installation or offline use; icons are cached best-effort while the app shell itself is required. The service worker only reads and deletes its own FocusForge caches, never another app's cache on the same origin. Updates are picked up when the browser fetches the new shell.",
     ]],
     ["Troubleshooting", [
@@ -94,6 +94,11 @@
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
+      if (!backdrop.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
@@ -106,6 +111,7 @@
     if (!backdrop) return;
     backdrop.remove();
     backdrop = null;
+    document.body.classList.remove("modal-open");
     document.removeEventListener("keydown", onKey);
     window.removeEventListener("popstate", onPopState);
     if (!fromPopState) {
@@ -122,7 +128,9 @@
   }
   function open() {
     if (backdrop) return;
-    lastFocus = document.activeElement;
+    lastFocus = document.activeElement && document.activeElement.closest
+      && document.activeElement.closest("#app-menu")
+      ? document.getElementById("menu-btn") : document.activeElement;
     backdrop = document.createElement("div");
     backdrop.className = "arj-guide-backdrop";
 
@@ -138,7 +146,7 @@
     back.type = "button";
     back.textContent = "← Back";
     back.addEventListener("click", () => close());
-    const title = document.createElement("strong");
+    const title = document.createElement("h2");
     title.textContent = "Complete Guide";
     const closeButton = document.createElement("button");
     closeButton.type = "button";
@@ -157,7 +165,16 @@
       body.appendChild(h);
       for (const text of paragraphs) {
         const p = document.createElement("p");
-        p.textContent = text;
+        // Linkify bare https URLs with text nodes only (never HTML parsing).
+        const parts = text.split(/(https:\/\/[^\s)]+)/g);
+        for (const part of parts) {
+          if (/^https:\/\//.test(part)) {
+            const a = document.createElement("a");
+            a.href = part; a.textContent = part;
+            a.target = "_blank"; a.rel = "noopener noreferrer";
+            p.appendChild(a);
+          } else { const span = document.createElement("span"); span.textContent = part; p.appendChild(span); }
+        }
         body.appendChild(p);
       }
     }
@@ -166,6 +183,7 @@
     backdrop.appendChild(panel);
     backdrop.addEventListener("click", (event) => { if (event.target === backdrop) close(); });
     document.body.appendChild(backdrop);
+    document.body.classList.add("modal-open");
     document.addEventListener("keydown", onKey);
     window.addEventListener("popstate", onPopState);
     try {

@@ -5,11 +5,11 @@ FocusForge is a Pomodoro timer and task tracker by A.R.J.
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.1 (2026-12-17)
+**Current version:** 1.0.2 (2026-12-19)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.1`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.2`)
 
-Version 1.0.1 is a native Android release by A.R.J. Download `FocusForge-1.0.1-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. There is no Web/PWA release.
+Version 1.0.2 is a native Android release by A.R.J. Download `FocusForge-1.0.2-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.
 
 ### Verify before installing
 
@@ -79,7 +79,7 @@ A web app cannot guarantee an alarm while the browser or device is fully closed.
 
 ## Navigation and keyboard
 
-Use the menu for Timer, Tasks, Stats, Guide, Settings, Share stats, Export data, Pro & Support, and Theme. Every dialog provides Back and Close controls, Escape closes it, and browser Back closes overlays.
+Use the menu for Timer, Tasks, Stats, Guide, Settings, Stats card, Export data, Pro & Support, and Theme. Every dialog provides Back and Close controls, Escape closes it, and browser Back closes overlays.
 
 Shortcuts: Space starts, pauses, or resumes; S skips; R resets; G opens this guide; Escape closes a menu or dialog. Shortcuts are ignored while typing, while a dialog or this guide is open, with modifier keys, or when focus is on a button or link. Browser Back closes the topmost menu, guide, Settings, or confirmation instead of leaving the app.
 
@@ -95,7 +95,7 @@ Data from the earlier FocusFlow storage keys is migrated once, without overwriti
 
 ## Install and offline use
 
-Serve or open FocusForge over HTTPS (or localhost) and use the browser install or Add to Home Screen action where available.
+The official release is the Android APK. The web demo preview can be opened over HTTPS (or localhost) and added to the home screen where the browser offers it; it is a preview shell, not a separate release.
 
 After the first successful load, the app shell, guide, and icons are cached for offline use. A missing icon file cannot break installation or offline use; icons are cached best-effort while the app shell itself is required. The service worker only reads and deletes its own FocusForge caches, never another app's cache on the same origin. Updates are picked up when the browser fetches the new shell.
 

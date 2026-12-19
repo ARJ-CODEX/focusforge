@@ -22,11 +22,11 @@
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.1 (2026-12-17)
+**Current version:** 1.0.2 (2026-12-19)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.1`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.2`)
 
-Version 1.0.1 is a native Android release by A.R.J. Download `FocusForge-1.0.1-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. There is no Web/PWA release.
+Version 1.0.2 is a native Android release by A.R.J. Download `FocusForge-1.0.2-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.
 
 ### Verify before installing
 
@@ -38,7 +38,7 @@ Version 1.0.1 is a native Android release by A.R.J. Download `FocusForge-1.0.1-a
 
 ## Back button and exiting
 
-Back inside FocusForge works immediately: it closes the open panel, sheet, or view and returns to the previous screen. Back on the main (root) screen does not exit silently; it asks **Stay** or **Exit** first. If unsaved changes or a running operation would be lost, the prompt says so clearly, and unsaved edits ask **Discard** or **Keep editing** instead of being lost silently.
+Back inside FocusForge works immediately: it closes the open panel, sheet, or view and returns to the previous screen. In the Android/desktop shell, Back on the main (root) screen does not exit silently; it asks **Stay** or **Exit** first. In a plain browser tab, root Back follows normal browser history. If unsaved changes or a running operation would be lost, the prompt says so clearly, and unsaved edits ask **Discard** or **Keep editing** instead of being lost silently.
 
 ## Features
 

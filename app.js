@@ -127,7 +127,9 @@ function persistJSON(key, value) {
     }
   }
   const ok = storage.setJSON(key, value);
-  if (ok) lastKnownRaw[key] = storage.get(key);
+  // Record exactly what we wrote; re-reading could capture another tab's
+  // interleaved write as "known" and hide it from adoption.
+  if (ok) lastKnownRaw[key] = JSON.stringify(value);
   return noteStorageResult(ok);
 }
 function timerFingerprint(state) {
@@ -250,7 +252,11 @@ function loadState() {
     noteDroppedRecords(KEYS.tasks, "some task records");
   }
   const selected = readStoredJSON(KEYS.selectedTask, null, "selected task", (v) => typeof v === "string" || v === null);
-  selectedTaskId = tasks.some((t) => t.id === selected && !t.done) ? selected : (tasks.find((t) => !t.done)?.id ?? null);
+  // Stored null is an explicit deselection; only a missing/invalid id
+  // falls back to the first undone task.
+  selectedTaskId = tasks.some((t) => t.id === selected && !t.done) ? selected
+    : (selected === null && storage.get(KEYS.selectedTask) !== null ? null
+      : (tasks.find((t) => !t.done)?.id ?? null));
   const rawStats = readStoredJSON(KEYS.stats, {}, "statistics", isPlainObjectValue);
   stats = Core.sanitizeStats(rawStats);
   if (isPlainObjectValue(rawStats) && isPlainObjectValue(rawStats.history)
@@ -355,8 +361,9 @@ function adoptExternalState() {
     if (parsedTasks.ok) {
       tasks = Core.sanitizeTasks(parsedTasks.value);
       const selected = parsedSelected.ok ? parsedSelected.value : null;
-      selectedTaskId = tasks.some((t) => t.id === selected && !t.done)
-        ? selected : (tasks.find((t) => !t.done)?.id ?? null);
+      selectedTaskId = tasks.some((t) => t.id === selected && !t.done) ? selected
+        : (selected === null && rawSelected !== null ? null
+          : (tasks.find((t) => !t.done)?.id ?? null));
       changed.tasks = true;
     } else noteExternalCorrupt(KEYS.tasks, "tasks");
   }
@@ -378,6 +385,7 @@ function adoptExternalState() {
     lastKnownRaw[KEYS.theme] = rawTheme;
     applyTheme(preferredTheme(), false);
   }
+  if (changed.settings) syncWakeLock();
   changed.any = changed.timer || changed.tasks || changed.settings || changed.stats;
   if (changed.any) {
     // An undo aimed at state another tab replaced must not resurrect it:
@@ -551,6 +559,7 @@ function setPhaseLabel() {
     : PHASE_LABELS[timerState.mode];
 }
 function applyTimerState({ announceMessage = "" } = {}) {
+  lastTickAt = 0; // Clock-jump correction only within one running phase.
   stopInterval();
   syncModeButtons();
   setPhaseLabel();
@@ -560,12 +569,13 @@ function applyTimerState({ announceMessage = "" } = {}) {
   if (timerState.running) {
     timerId = window.setInterval(tick, 250);
   }
-  persistTimer();
+  const saved = persistTimer();
   syncWakeLock();
   render();
   startRenderLoop();
   renderStats();
   if (announceMessage) announce(announceMessage);
+  return saved;
 }
 function setMode(mode, announceMessage = "", taskId = null) {
   timerState = Core.freshTimerState(mode, settings, taskId);
@@ -578,16 +588,25 @@ function timerHasProgress() {
 function confirmDestructive(title, body, okLabel, action) {
   openConfirm({ title, body, okLabel, cancelLabel: "Keep current session", onConfirm: action });
 }
+function phaseIdentity() {
+  return `${timerState.mode}:${timerState.endTime}:${timerState.started}:${timerState.sessionDurationSec}`;
+}
 function requestSetMode(mode, announceMessage = "") {
   if (adoptExternalState().timer) { announce("Timer updated in another tab."); return; }
   catchUpTimer();
   if (mode === timerState.mode && !timerHasProgress() && !timerState.running) return;
   if (timerState.running || timerHasProgress()) {
+    const identity = phaseIdentity();
     confirmDestructive(
       "Discard current phase?",
       `The current ${timerState.mode === "focus" ? "focus session" : "break"} has progress that will be lost. Completed sessions and statistics are not affected.`,
       "Discard and switch",
-      () => setMode(mode, announceMessage),
+      () => {
+        // The phase may have completed while the confirm was open; never
+        // discard the new phase under a confirmation naming the old one.
+        if (phaseIdentity() !== identity) { announce("The phase changed, so nothing was discarded."); return; }
+        setMode(mode, announceMessage);
+      },
     );
     return;
   }
@@ -600,7 +619,15 @@ function unlockAudio() {
     audioCtx = audioCtx || new AudioCtor();
     if (audioCtx.state === "suspended") {
       const result = audioCtx.resume();
-      if (result && typeof result.catch === "function") result.catch(() => {});
+      if (result && typeof result.then === "function") {
+        result.then(() => {
+          if (audioCtx && audioCtx.state !== "running" && settings.soundEnabled && !alertLimitAnnounced) {
+            alertLimitAnnounced = true;
+            announce("Sound could not be unlocked in this browser, so the completion chime may not play.");
+          }
+        }).catch(() => {});
+      }
+      return true; // Resume is in flight from a user gesture; judged async.
     }
     return audioCtx.state === "running";
   } catch { return false; /* Audio is an enhancement, never a blocker. */ }
@@ -616,7 +643,14 @@ function requestNotifications() {
     }
     if (Notification.permission !== "default") return "";
     const result = Notification.requestPermission();
-    if (result && typeof result.catch === "function") result.catch(() => {});
+    if (result && typeof result.then === "function") {
+      result.then((permission) => {
+        if (permission === "denied" && !alertLimitAnnounced) {
+          alertLimitAnnounced = true;
+          announce("Notifications were blocked, so FocusForge cannot alert you when a phase ends. The timer still records completion and catches up when you return.");
+        }
+      }).catch(() => {});
+    }
     return "";
   } catch { return ""; /* Permission prompts must never block the timer. */ }
 }
@@ -630,6 +664,13 @@ function startTimer() {
       ? "Sound could not be unlocked in this browser, so the completion chime may not play. The timer still records completion and catches up when you return."
       : "");
   const remainingMs = Core.remainingMsAt(timerState);
+  if (remainingMs <= 0 && timerState.started) {
+    // A started phase at 00:00 must complete and be credited, not reset.
+    timerState.running = true;
+    timerState.endTime = Date.now();
+    completeExpiredTimer();
+    return;
+  }
   if (remainingMs <= 0) timerState = Core.freshTimerState(timerState.mode, settings);
   // Capture attribution when a focus phase first starts. Resuming after a
   // pause keeps the original task even if the selection changed meanwhile;
@@ -709,6 +750,7 @@ function completeExpiredTimer() {
 function catchUpTimer() {
   if (timerState.running && timerState.endTime && timerState.endTime <= Date.now()) completeExpiredTimer();
   else { startRenderLoop(); scheduleRender(); }
+  renderStats(); // Today/streak must roll over at midnight on return.
 }
 
 function renderActiveTask() {
@@ -733,8 +775,9 @@ function addTask(text) {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     text: clean, done: false, focusMinutes: 0, focusSessions: 0, createdAt: Date.now(),
   };
+  const wasEmpty = tasks.length === 0;
   tasks.unshift(task);
-  if (!selectedTaskId) selectedTaskId = task.id;
+  if (wasEmpty && !selectedTaskId) selectedTaskId = task.id;
   enteredTaskId = task.id;
   const saved = persistTasks(); renderTasks(); renderActiveTask();
   if (!saved) announce("Task added on screen but could not be saved. It will be lost on reload unless storage is freed and you change it again.");
@@ -806,21 +849,23 @@ function deleteTask(id) {
     if (tasks.some((t) => t.id === removed.id)) return;
     enteredTaskId = removed.id;
     tasks.splice(Math.min(index, tasks.length), 0, removed);
-    if (previousSelected === removed.id) selectedTaskId = removed.id;
+    if (previousSelected === removed.id && !selectedTaskId) selectedTaskId = removed.id;
     persistTasks(); renderTasks(); renderActiveTask();
     announce("Task restored.");
   });
 }
 function clearCompletedTasks() {
   adoptExternalState();
-  const removed = tasks.filter((t) => t.done);
+  const removed = tasks.map((t, index) => ({ t, index })).filter(({ t }) => t.done);
   if (!removed.length) return;
   tasks = tasks.filter((t) => !t.done);
   persistTasks(); renderTasks(); renderActiveTask();
   showUndo(`${removed.length} completed task${removed.length === 1 ? "" : "s"} cleared.`, () => {
     adoptExternalState();
     const present = new Set(tasks.map((t) => t.id));
-    tasks = [...tasks, ...removed.filter((t) => !present.has(t.id))];
+    for (const { t, index } of removed) {
+      if (!present.has(t.id)) tasks.splice(Math.min(index, tasks.length), 0, t);
+    }
     persistTasks(); renderTasks(); renderActiveTask();
     announce("Completed tasks restored.");
   });
@@ -833,6 +878,9 @@ function selectTask(id) {
   persistTasks(); renderTasks(); renderActiveTask();
 }
 function renderTasks() {
+  const active = document.activeElement;
+  const focusKey = active && active.dataset && active.dataset.taskId
+    ? `${active.dataset.taskId}:${active.dataset.taskRole}` : null;
   const fragment = document.createDocumentFragment();
   for (const task of tasks) {
     const li = document.createElement("li");
@@ -843,6 +891,7 @@ function renderTasks() {
     check.className = "task-check";
     check.textContent = "✓";
     check.setAttribute("aria-pressed", String(task.done));
+    check.dataset.taskId = task.id; check.dataset.taskRole = "check";
     check.setAttribute("aria-label", `${task.done ? "Mark not done" : "Mark done"}: ${task.text}`);
     check.addEventListener("click", () => toggleTask(task.id));
 
@@ -850,6 +899,7 @@ function renderTasks() {
     select.type = "button";
     select.className = "task-select";
     select.disabled = task.done;
+    select.dataset.taskId = task.id; select.dataset.taskRole = "select";
     select.setAttribute("aria-pressed", String(task.id === selectedTaskId));
     select.setAttribute("aria-label", task.done ? `Completed task: ${task.text}` : `Focus on task: ${task.text}`);
     const text = document.createElement("span");
@@ -870,6 +920,7 @@ function renderTasks() {
     del.type = "button";
     del.className = "task-delete";
     del.textContent = "✕";
+    del.dataset.taskId = task.id; del.dataset.taskRole = "delete";
     del.setAttribute("aria-label", `Delete task: ${task.text}`);
     del.addEventListener("click", () => deleteTask(task.id));
 
@@ -878,6 +929,12 @@ function renderTasks() {
   }
   enteredTaskId = null; // Enter animation plays once, not on every re-render.
   els.taskList.replaceChildren(fragment);
+  if (focusKey) {
+    const [fid, role] = focusKey.split(/:(check|select|delete)$/).filter(Boolean);
+    const target = els.taskList.querySelector(`[data-task-id="${CSS.escape(fid)}"][data-task-role="${role}"]`)
+      || els.taskList.querySelector(`[data-task-id="${CSS.escape(fid)}"]`);
+    if (target && !target.disabled) target.focus({ preventScroll: true });
+  }
   const doneCount = tasks.filter((t) => t.done).length;
   els.taskCounter.textContent = `${doneCount}/${tasks.length} done`;
   els.taskEmpty.hidden = tasks.length > 0;
@@ -891,19 +948,21 @@ function preferredTheme() {
 }
 function applyTheme(theme, persist = false) {
   const safe = theme === "light" ? "light" : "dark";
+  let saved = true;
   document.documentElement.dataset.theme = safe;
   els.themeIcon.textContent = safe === "dark" ? "☀️" : "🌙";
   els.themeToggle.setAttribute("aria-label", safe === "dark" ? "Switch to light theme" : "Switch to dark theme");
   if (persist) {
     if (unpreservedCorruptKeys.has(KEYS.theme) && !Core.quarantineCorruptValue(rawStorage, KEYS.theme)) {
-      noteStorageResult(false);
+      saved = noteStorageResult(false);
     } else {
       unpreservedCorruptKeys.delete(KEYS.theme);
       const ok = storage.set(KEYS.theme, safe);
       if (ok) lastKnownRaw[KEYS.theme] = safe;
-      noteStorageResult(ok);
+      saved = noteStorageResult(ok);
     }
   }
+  return saved;
 }
 function toggleTheme() {
   applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true);
@@ -941,13 +1000,23 @@ function trapTab(event, container) {
   if (!focusable.length) return;
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
+  if (!container.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+    return;
+  }
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+}
+function syncScrollLock() {
+  document.body.classList.toggle("modal-open",
+    overlayOpen() || !els.menu.hidden);
 }
 function openMenu() {
   if (!els.menu.hidden) return;
   menuFocusReturn = document.activeElement;
   els.menu.hidden = false;
+  syncScrollLock();
   els.menuButton.setAttribute("aria-expanded", "true");
   pushOverlayHistory("menu");
   window.requestAnimationFrame(() => $("menu-close")?.focus());
@@ -955,6 +1024,7 @@ function openMenu() {
 function closeMenu({ fromPopState = false, returnFocus = true, keepHistory = false } = {}) {
   if (els.menu.hidden) return;
   els.menu.hidden = true;
+  syncScrollLock();
   els.menuButton.setAttribute("aria-expanded", "false");
   if (!fromPopState && !keepHistory) clearOverlayHistory("menu");
   if (returnFocus && menuFocusReturn && document.contains(menuFocusReturn)) menuFocusReturn.focus();
@@ -990,12 +1060,14 @@ function fillSettingsForm() {
 }
 function openSettings() {
   adoptExternalState();
+  const fromMenu = !els.menu.hidden;
   closeMenu({ returnFocus: false, keepHistory: true });
-  lastFocusReturn = document.activeElement;
+  lastFocusReturn = fromMenu ? els.menuButton : document.activeElement;
   fillSettingsForm();
   $("settings-error").hidden = true;
   $("data-error").hidden = true;
   els.settingsModal.hidden = false;
+  syncScrollLock();
   suspendUndo();
   pushOverlayHistory("settings");
   window.requestAnimationFrame(() => $("settings-back")?.focus());
@@ -1003,6 +1075,7 @@ function openSettings() {
 function forceCloseSettings({ fromPopState = false } = {}) {
   if (els.settingsModal.hidden) return;
   els.settingsModal.hidden = true;
+  syncScrollLock();
   window.setTimeout(resumeUndo, 0);
   settingsSnapshot = null;
   if (!fromPopState) clearOverlayHistory("settings");
@@ -1046,6 +1119,7 @@ function saveSettings() {
   stats = { ...stats, cycleSessions: Math.min(stats.cycleSessions || 0, settings.sessionsBeforeLong) };
   const savedSettings = persistSettings();
   const savedStats = persistStats();
+  if (savedSettings) settingsOpenedRaw = lastKnownRaw[KEYS.settings];
   if (!savedSettings || !savedStats) {
     // Stay open and say so: closing with "Settings saved" would be a lie
     // when storage is blocked or full.
@@ -1060,7 +1134,7 @@ function saveSettings() {
   const remainingMs = Core.remainingMsAt(timerState);
   const untouched = !timerState.running && !timerState.started && remainingMs >= timerState.sessionDurationSec * 1000;
   if (untouched) {
-    timerState = Core.freshTimerState(timerState.mode, settings);
+    timerState = Core.freshTimerState(timerState.mode, settings, timerState.taskId);
   }
   // Mid-session: sessionDurationSec/creditedFocusMin stay captured, so new
   // settings cannot distort progress or credited minutes for this session.
@@ -1075,6 +1149,7 @@ function openConfirm({ title, body, okLabel, cancelLabel, onConfirm }) {
   $("confirm-ok").textContent = okLabel;
   $("confirm-cancel").textContent = cancelLabel;
   els.confirmModal.hidden = false;
+  syncScrollLock();
   suspendUndo();
   // The confirm owns the overlay history entry (replacing an underlying
   // settings/menu entry, or pushing its own), so browser Back cancels the
@@ -1085,6 +1160,7 @@ function openConfirm({ title, body, okLabel, cancelLabel, onConfirm }) {
 function closeConfirm(confirmed, { fromPopState = false } = {}) {
   if (els.confirmModal.hidden) return;
   els.confirmModal.hidden = true;
+  syncScrollLock();
   window.setTimeout(resumeUndo, 0);
   const callback = confirmCallback;
   confirmCallback = null;
@@ -1114,7 +1190,11 @@ function downloadBlob(blob, filename) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function exportData() {
+  adoptExternalState();
   renderStats();
+  if (!els.settingsModal.hidden && settingsFormDirty()) {
+    announce("Exporting saved settings; unsaved Settings edits are not included.");
+  }
   const payload = Core.buildExport({
     settings, tasks, selectedTaskId, stats,
     theme: document.documentElement.dataset.theme,
@@ -1123,14 +1203,15 @@ function exportData() {
   announce("FocusForge backup downloaded.");
 }
 function applyImportedData(imported) {
+  hideUndo(); // Undo must never resurrect pre-import data over the backup.
   settings = imported.settings;
   tasks = imported.tasks;
-  selectedTaskId = imported.selectedTaskId ?? (tasks.find((t) => !t.done)?.id ?? null);
+  selectedTaskId = imported.selectedTaskId;
   stats = imported.stats;
   timerState = Core.freshTimerState("focus", settings);
   const saved = [persistSettings(), persistTasks(), persistStats()];
-  applyTheme(imported.theme, true);
-  applyTimerState();
+  saved.push(applyTheme(imported.theme, true));
+  saved.push(applyTimerState());
   renderTasks(); renderActiveTask();
   announce(saved.every(Boolean)
     ? "FocusForge data imported."
@@ -1153,7 +1234,7 @@ async function importDataFile(file) {
   if (!imported) { fail("Import file is not a FocusForge backup. Nothing was changed."); return; }
   openConfirm({
     title: "Replace current data?",
-    body: `Importing replaces settings, ${tasks.length} current task(s), and statistics with the backup (${imported.tasks.length} task(s)). Export first if you need the current data.`,
+    body: `Importing replaces settings, ${tasks.length} current task(s), statistics, and theme with the backup (${imported.tasks.length} task(s)), and discards the current timer phase. Export first if you need the current data.`,
     okLabel: "Replace data",
     cancelLabel: "Keep current data",
     onConfirm: () => { applyImportedData(imported); settingsSnapshot = null; forceCloseSettings(); },
@@ -1169,11 +1250,15 @@ function clearAllData() {
       let removedAll = true;
       for (const key of Object.values(KEYS)) {
         removedAll = storage.remove(key) && removedAll;
-        removedAll = storage.remove(`${key}.corrupt-backup`) && removedAll;
+        for (const suffix of [".corrupt-backup", ".corrupt-backup-2", ".corrupt-backup-3"]) {
+          removedAll = storage.remove(`${key}${suffix}`) && removedAll;
+        }
       }
       for (const key of Object.values(Core.LEGACY_KEYS)) {
         removedAll = storage.remove(key) && removedAll;
-        removedAll = storage.remove(`${key}.corrupt-backup`) && removedAll;
+        for (const suffix of [".corrupt-backup", ".corrupt-backup-2", ".corrupt-backup-3"]) {
+          removedAll = storage.remove(`${key}${suffix}`) && removedAll;
+        }
       }
       unpreservedCorruptKeys.clear();
       for (const key of Object.values(KEYS)) lastKnownRaw[key] = storage.get(key);
@@ -1209,6 +1294,7 @@ function clearAllData() {
 
 function playChime() {
   if (!settings.soundEnabled) return;
+  if (typeof navigator.vibrate === "function") navigator.vibrate([120, 60, 120]);
   try {
     unlockAudio();
     if (!audioCtx) return;
@@ -1227,14 +1313,13 @@ function playChime() {
       osc.start(start);
       osc.stop(start + 0.55);
     });
-    if (typeof navigator.vibrate === "function") navigator.vibrate([120, 60, 120]);
   } catch { /* Best effort only. */ }
 }
 async function notify(body) {
   try {
     if (!settings.notificationsEnabled) return false;
     if (!("Notification" in window) || Notification.permission !== "granted") return false;
-    const options = { body, icon: "icon-192.png", badge: "icon-192.png", tag: "focusforge-session" };
+    const options = { body, icon: "icon-192.png", badge: "icon-192.png", tag: "focusforge-session", renotify: true };
     // Persistent service-worker notifications are the portable mobile path;
     // the page constructor throws on some mobile browsers.
     if (serviceWorkerRegistration && typeof serviceWorkerRegistration.showNotification === "function") {
@@ -1260,6 +1345,7 @@ async function notify(body) {
 }
 
 function shareStats() {
+  adoptExternalState();
   renderStats();
   const w = 900, h = 500;
   const canvas = document.createElement("canvas");
@@ -1304,8 +1390,8 @@ function shareStats() {
   x.fillText("By A.R.J", 56, h - 44);
   if (typeof canvas.toBlob === "function") {
     canvas.toBlob((blob) => {
-      if (blob) downloadBlob(blob, "focusforge-stats.png");
-      announce("Stats card downloaded.");
+      if (blob) { downloadBlob(blob, "focusforge-stats.png"); announce("Stats card downloaded."); }
+      else announce("Stats card could not be created in this browser.");
     }, "image/png");
   } else {
     const link = document.createElement("a");
@@ -1355,7 +1441,9 @@ els.skip.addEventListener("click", () => {
   if (adoptExternalState().timer) { announce("Timer updated in another tab."); return; }
   catchUpTimer();
   const target = Core.skipTargetMode(timerState.mode, stats.cycleSessions, settings.sessionsBeforeLong);
+  const identity = phaseIdentity();
   const applySkip = () => {
+    if (phaseIdentity() !== identity) { announce("The phase changed, so nothing was skipped."); return; }
     // Snapshot for Undo: restoring resumes the skipped phase with the time
     // it had left at the skip moment, so undoing neither gains nor loses
     // session time, and cycle/statistics return to their pre-skip values.
@@ -1363,7 +1451,7 @@ els.skip.addEventListener("click", () => {
       state: { ...timerState, remainingMs: Core.remainingMsAt(timerState) },
       stats: JSON.parse(JSON.stringify(stats)),
     };
-    if (timerState.mode === "long") {
+    if (timerState.mode === "long" && (timerState.running || timerHasProgress())) {
       stats = { ...stats, cycleSessions: 0 };
       persistStats();
     }
@@ -1457,6 +1545,12 @@ $("settings-close").addEventListener("click", () => closeSettings());
 $("settings-back").addEventListener("click", () => closeSettings());
 $("settings-cancel").addEventListener("click", () => closeSettings());
 $("settings-save").addEventListener("click", saveSettings);
+els.settingsModal.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target && event.target.tagName === "INPUT") {
+    event.preventDefault();
+    saveSettings();
+  }
+});
 $("export-btn")?.addEventListener("click", exportData);
 $("import-btn")?.addEventListener("click", () => $("import-file")?.click());
 $("import-file")?.addEventListener("change", (event) => {
@@ -1484,9 +1578,9 @@ els.menu.addEventListener("click", (event) => {
   const name = action.dataset.menuAction;
   if (name === "settings") openSettings();
   else if (name === "guide") openGuide();
-  else if (name === "share") { closeMenu({ returnFocus: false }); shareStats(); }
-  else if (name === "export") { closeMenu({ returnFocus: false }); exportData(); }
-  else if (name === "theme") { closeMenu({ returnFocus: false }); toggleTheme(); }
+  else if (name === "share") { closeMenu({ returnFocus: false }); shareStats(); els.menuButton.focus(); }
+  else if (name === "export") { closeMenu({ returnFocus: false }); exportData(); els.menuButton.focus(); }
+  else if (name === "theme") { closeMenu({ returnFocus: false }); toggleTheme(); els.menuButton.focus(); }
   else {
     closeMenu({ returnFocus: false });
     scrollToSection(document.getElementById(name));
@@ -1550,7 +1644,7 @@ document.addEventListener("keydown", (event) => {
   }
   const target = event.target;
   const editable = Boolean(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || "")));
-  const interactive = Boolean(target && target.closest && target.closest('button, a, [role="button"], [role="tab"], [tabindex]'));
+  const interactive = Boolean(target && target.closest && target.closest('button, a, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])'));
   // The guide is a modal too: shortcuts must not start/skip/reset the
   // timer behind it when focus is on its text.
   const guideOpen = typeof document.querySelector === "function"
@@ -1578,6 +1672,14 @@ window.addEventListener("storage", (event) => {
 });
 function init() {
   loadState();
+  if (window.matchMedia) {
+    const scheme = window.matchMedia("(prefers-color-scheme: light)");
+    if (typeof scheme.addEventListener === "function") {
+      scheme.addEventListener("change", () => {
+        if (!storage.get(KEYS.theme)) applyTheme(preferredTheme(), false);
+      });
+    }
+  }
   applyTheme(preferredTheme(), false);
   applyTimerState();
   renderTasks();
@@ -1598,12 +1700,22 @@ init();
   var NAME = "FocusForge", RED_DOMINANT = false;
   var open = false, settle = null, backdropEl = null, lastFocus = null;
 
-  function warning() { try { return (timerState.running ? "A focus timer is running. Its state is saved on this device, but exiting closes the app." : null) || null; } catch (e) { return null; } }
+  function warning() {
+    try {
+      var parts = [];
+      if (timerState.running) parts.push("A focus timer is running. Its state is saved on this device, but exiting closes the app.");
+      if (!els.settingsModal.hidden && settingsFormDirty()) parts.push("Settings have unsaved changes that will be lost.");
+      if (els.taskInput && els.taskInput.value.trim()) parts.push("An unsubmitted task will be lost.");
+      if (els.licenseInput && els.licenseInput.value.trim()) parts.push("An unsubmitted license key will be lost.");
+      return parts.length ? parts.join(" ") : null;
+    } catch (e) { return null; }
+  }
   function flush() { try { persistTimer({ guardStale: true, force: true }); } catch (e) { /* best effort before exit */ } }
   function closeDialog(result) {
     if (!open) return;
     open = false;
     if (backdropEl) { backdropEl.remove(); backdropEl = null; }
+    document.body.classList.remove("modal-open");
     if (lastFocus && lastFocus.focus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
     var s = settle; settle = null;
     if (s) s(result);
@@ -1615,7 +1727,8 @@ init();
       if (window.ArjNative && window.ArjNative.exitApp) { window.ArjNative.exitApp(); return; }
       var cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
       if (cap && cap.exitApp) { cap.exitApp(); return; }
-    } catch (e) { /* desktop shell closes via the resolved promise */ }
+    } catch (e) { /* fall through to browser close */ }
+    try { window.close(); } catch (e) { /* plain browser tabs may refuse */ }
   }
   function showDialog(title, body, stayLabel, exitLabel, onExit) {
     if (open) return Promise.resolve(false);
@@ -1660,7 +1773,8 @@ init();
       stay.addEventListener("click", function () { closeDialog(false); });
       exit.addEventListener("click", function () { onExit(); });
       backdropEl.addEventListener("mousedown", function (e) { if (e.target === backdropEl) closeDialog(false); });
-      backdropEl.addEventListener("keydown", function (e) {
+      document.addEventListener("keydown", function (e) {
+        if (!open) return;
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeDialog(false); }
         if (e.key === "Tab") {
           e.preventDefault();
@@ -1671,6 +1785,7 @@ init();
       panel.appendChild(h); panel.appendChild(p); panel.appendChild(row);
       backdropEl.appendChild(panel);
       document.body.appendChild(backdropEl);
+      document.body.classList.add("modal-open");
       stay.focus();
     });
   }
@@ -1685,7 +1800,17 @@ init();
       "These settings have not been saved. Discard them, or keep editing?",
       "Keep editing", "Discard changes", function () { closeDialog(true); onDiscard(); });
   }
-  window.__arjRequestExit = function () { return showExit(); };
+  window.__arjRequestExit = function () {
+    // Desktop close with an overlay open routes through Back logic first:
+    // close/discard-confirm the overlay, exit prompt only at root.
+    if (open) { closeDialog(false); return Promise.resolve(false); }
+    if (document.querySelector(".arj-guide-backdrop") || !els.confirmModal.hidden
+      || !els.settingsModal.hidden || !els.menu.hidden) {
+      window.__arjBack();
+      return Promise.resolve(false);
+    }
+    return showExit();
+  };
   window.__arjBack = function () {
     if (open) { closeDialog(false); return true; }
     if (document.querySelector(".arj-guide-backdrop")) { try { history.back(); } catch (e) {} return true; }

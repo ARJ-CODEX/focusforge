@@ -47,7 +47,7 @@ test("stats reset on a new local day and stale streaks expire", () => {
   const stats = Core.sanitizeStats({ date: "2026-12-14", sessions: 8, focusMinutes: 200, streak: 9, lastFocusDay: "2026-12-14" }, "2026-12-16");
   assert.deepEqual(stats, {
     date: "2026-12-16", sessions: 0, focusMinutes: 0, streak: 0, lastFocusDay: "2026-12-14",
-    cycleSessions: 0, history: { "2026-12-14": { sessions: 8, focusMinutes: 200 } },
+    cycleSessions: 0, creditedPhases: [], history: { "2026-12-14": { sessions: 8, focusMinutes: 200 } },
   });
   assert.equal(Core.sanitizeStats({ date: "2026-12-16", streak: 4, lastFocusDay: "2026-12-15" }, "2026-12-16").streak, 4);
 });
@@ -57,7 +57,7 @@ test("recording focus credits captured minutes and maintains streak once per day
   let stats = Core.recordFocusSession({ date: "2026-12-16", sessions: 0, focusMinutes: 0, streak: 2, lastFocusDay: "2026-12-15" }, 25, at);
   assert.deepEqual(stats, {
     date: "2026-12-16", sessions: 1, focusMinutes: 25, streak: 3, lastFocusDay: "2026-12-16",
-    cycleSessions: 1, history: { "2026-12-16": { sessions: 1, focusMinutes: 25 } },
+    cycleSessions: 1, creditedPhases: [], history: { "2026-12-16": { sessions: 1, focusMinutes: 25 } },
   });
   stats = Core.recordFocusSession(stats, 50, at + 1000);
   assert.equal(stats.sessions, 2);

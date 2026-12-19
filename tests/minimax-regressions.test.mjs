@@ -141,7 +141,7 @@ test("undo toast pauses behind guide/dialogs instead of expiring unseen", () => 
   const css = read("style.css");
   // Toast wraps within the viewport and stays below the guide layer.
   assert.match(css, /\.undo-toast \{\s*\n\s*width: min\(560px, calc\(100vw - 24px\)\);/);
-  assert.match(css, /z-index: 70;/);
+  assert.match(css, /z-index: 40;/);
   assert.match(css, /\.arj-guide-backdrop \{\s*\n\s*position: fixed; inset: 0; z-index: 80;/);
 });
 
