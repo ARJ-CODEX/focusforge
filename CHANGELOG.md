@@ -2,6 +2,10 @@
 
 Official downloads: https://github.com/ARJ-CODEX/focusforge/releases
 
+## [1.0.3] - 2026-12-26
+
+- Added the A.R.J link icons (GitHub, A.R.J apps home, and coffee donate) in the menu/sidebar and fixed bottom footer where the layout allows, with the official donate page for voluntary support.
+
 ## [1.0.2] - 2026-12-19
 
 - Idempotent session credit, clock-jump, import validation, quarantine rotation, focus/modal/scroll, service-worker shell completeness, exit handling, and documentation alignment fixes from supplementary review.

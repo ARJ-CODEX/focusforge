@@ -5,17 +5,17 @@ FocusForge is a Pomodoro timer and task tracker by A.R.J.
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.2 (2026-12-19)
+**Current version:** 1.0.3 (2026-12-26)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.2`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.3`)
 
-Version 1.0.2 is a native Android release by A.R.J. Download `FocusForge-1.0.2-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.
+Version 1.0.3 is a native Android release by A.R.J. Download `FocusForge-1.0.3-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.
 
 ### Verify before installing
 
 - Download only from the official GitHub Releases page above.
 - Verify the SHA-256 checksum of every downloaded asset against `SHA256SUMS` published with this release before installing or running it; checksum verification does not replace code signing.
-- No Pro checkout, sponsor link, crypto gateway, or wallet address is configured in this release, and no payment is taken in the app. The free version is complete.
+- No Pro checkout is configured in this release and no payment is taken in the app. To support A.R.J voluntarily, use the coffee icon in the app or the official donate page: https://arj-donate.pages.dev. The free version is complete.
 - See [CHANGELOG.md](CHANGELOG.md) for version history and update notes. Back up or export your data before updating when the app provides an export option.
 <!-- download-status:end -->
 
@@ -119,7 +119,7 @@ FocusForge is free and genuinely useful as it is. The Pomodoro timer, tasks with
 
 Planned Pro extras — advanced focus reports, saved focus profiles, and extended long-term insights — are not available yet. They are feature-flagged off in this build, so the app does not pretend they can be bought or unlocked today.
 
-Sponsor and crypto payment options are not configured yet. This build publishes no sponsor link, checkout, payment provider, or crypto wallet address. The Sponsor and Crypto buttons in Pro & Support are disabled placeholders only; they do not open a checkout and cannot take a payment. Do not send crypto to any address claiming to represent FocusForge unless A.R.J publishes it in an official update.
+To support A.R.J voluntarily, tap the coffee icon in the menu or footer — it opens the official donate page (arj-donate.pages.dev). Pro checkout is not configured yet, so Pro cannot be bought and nothing is charged here. Do not send money or crypto to any other address or page claiming to represent FocusForge or A.R.J.
 
 License activation is not available in this build because A.R.J has not configured a license verifier yet. The license form checks only the key format and checksum (FF-PRO-XXXX-XXXX-XXXX-XXXX). A valid format alone does not grant Pro, charge you, or send the key anywhere, and the key itself is not stored. Only the resulting plan/status is kept on this device, and stored Pro claims are not trusted without verification. Use Clear license check state in Pro & Support, or Clear all data in Settings, to remove that state.
 
@@ -127,7 +127,7 @@ License activation is not available in this build because A.R.J has not configur
 
 FocusForge stores data locally, uses no tracking, ads, accounts, or runtime dependencies, and renders task text without HTML injection.
 
-Proprietary A.R.J License. All rights reserved. See LICENSE in the repository: https://github.com/ARJ-CODEX/focusforge (A.R.J on GitHub: https://github.com/ARJ-CODEX).
+Proprietary A.R.J License. All rights reserved. See LICENSE in the repository: https://github.com/ARJ-CODEX/focusforge.
 
 A.R.J
 

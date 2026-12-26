@@ -179,5 +179,5 @@ test("app wiring: capture at start, credit on completion, wake lock cleanup", ()
   assert.match(guideJs, /Keep screen awake/);
   assert.match(html, /press Start to focus without a task/);
   assert.match(html, /Tap a task to work on it/);
-  assert.match(html, /github\.com\/ARJ-CODEX\/focusforge/);
+  assert.match(html, /github\.com\/ARJ-CODEX"/); // icon link only, no duplicate text link
 });

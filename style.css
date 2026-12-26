@@ -1087,3 +1087,61 @@ body.modal-open { overflow: hidden; }
 .modal-actions, .menu-header { flex-wrap: wrap; }
 [data-theme="light"] :focus-visible { outline-color: #B3001B; }
 .brand-name { margin: 0; }
+
+/* A.R.J links: GitHub, apps home, donate (approved NoteForge design).
+   Fixed pill at the very bottom, icons above "© A.R.J" (no year); the
+   same icons close the menu. Reserved-strip placement (this app has no
+   bottom navigation or FAB, so the pill fits naturally): the shell is
+   exactly 100dvh and .app is the scroller, ending above a reserved
+   bottom strip that holds the pill, so content can never slide under
+   the pill at the top, middle, or end of the scroll and nothing covers
+   the pill. The undo toast sits above the pill; the pill hides while a
+   modal/guide overlay is open. */
+.arj-links{display:flex;align-items:center;justify-content:center;gap:14px}
+.arj-links a{width:46px;height:46px;flex:none;padding:0;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#f6d365;background:linear-gradient(160deg,#23232f,#101016);border:1px solid rgba(232,183,58,.55);box-shadow:0 8px 20px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,240,190,.28);text-decoration:none;transition:transform .18s var(--ease-out),border-color .18s}
+.arj-links a:hover{transform:translateY(-2px) scale(1.04);border-color:#e01e2b}
+.arj-links a:active{transform:scale(.93)}
+.arj-links svg{width:25px;height:25px;fill:currentColor}
+.arj-links img{width:100%;height:100%;object-fit:cover;display:block}
+.app-menu .arj-links{margin:14px 0 4px;padding-top:14px;border-top:1px solid rgb(201 150 44/.35)}
+.arj-footer{position:fixed;left:0;right:0;bottom:0;z-index:29;transform:none;width:auto;max-width:none;margin:0;padding:8px 12px max(8px,env(safe-area-inset-bottom,0px));border:none;border-top:1px solid rgba(232,183,58,.35);border-radius:0;background:var(--bg-2);box-shadow:none;box-sizing:border-box}
+.arj-copy{margin:5px 0 0;text-align:center;color:#a7a7b3;font-size:11px;line-height:1.2;letter-spacing:.4px}
+/* Reserved bottom strip: pill height is 82px (46px icons + copy line +
+   padding/border) sitting max(14px, safe-area) from the bottom, so the
+   scroller ends 92px + that offset from the bottom, 10px clear of the
+   pill top. .app (transformed by its entrance animation) is the only
+   scroller; the pill stays outside it, fixed to the viewport. */
+html,body{height:100dvh;overflow:hidden}
+body{padding-bottom:calc(92px + max(14px,env(safe-area-inset-bottom,0px)))}
+.app{max-height:100%;overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:12px;padding-bottom:6px;scrollbar-width:thin}
+/* Fixed-height scroller must never shrink its children (the menu's
+   overflow:auto would otherwise collapse it to a sliver). */
+.app>*{flex:none}
+body.modal-open .app{overflow-y:hidden}
+.undo-toast{bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+/* Menu is in-flow inside the scroller (clipped above the reserved
+   strip) and the scroller locks while it is open, so cap its height
+   and let it scroll internally: every menu item and the menu-footer
+   icons stay reachable and can never reach the pill. */
+.app-menu{max-height:calc(100dvh - 240px);overflow-y:auto}
+body:has(.modal-overlay:not([hidden])) .arj-footer,
+body:has(.arj-guide-backdrop) .arj-footer{display:none}
+@media(hover:none){.arj-links a:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.arj-links a{transition:none}}
+
+/* Attached bottom bar (2026-12-26, user law: no floating pill). The
+   footer is a full-width bar flush with the bottom edge: panel
+   background, top border only, no radius, no shadow, no margin/gap.
+   --arj-bar is its exact height (8px pad + 46px icons + 5px + 14px
+   copy line + bottom pad incl. safe area + 1px border), and the
+   reserved strip equals it, so the content scroller ends exactly at
+   the bar's top border and nothing can slide under or cover it. */
+:root{--arj-bar:calc(74px + max(8px,env(safe-area-inset-bottom,0px)))}
+.arj-footer .arj-copy{line-height:14px}
+
+body{padding-bottom:var(--arj-bar)}
+.undo-toast{bottom:calc(var(--arj-bar) + 10px)}
+.arj-footer .arj-copy{color:var(--text-2,#a7a7b3)}
+
+/* menu-open one-set (2026-12-26): bar hides while menu overlay open, one icon set */
+body:has(#app-menu:not([hidden])) .arj-footer{visibility:hidden}

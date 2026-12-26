@@ -78,20 +78,21 @@ test("activation attempt never grants Pro or stores the key in state", () => {
   assert.equal(invalid.entitlement.plan, "free");
 });
 
-test("Pro & Support UI is clear, reachable, and placeholder-only", () => {
+test("Pro & Support UI is clear, reachable, and points support to the coffee icon", () => {
   const html = read("index.html");
   const app = read("app.js");
-  for (const id of ["pro-support-section", "plan-badge", "sponsor-placeholder", "crypto-placeholder",
+  for (const id of ["pro-support-section", "plan-badge",
     "license-form", "license-key-input", "license-activate", "license-status", "license-reset",
     "footer-pro-support"]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing #${id}`);
   }
   assert.match(html, /data-menu-action="pro-support-section"/);
-  assert.match(html, /id="sponsor-placeholder"[^>]*disabled/);
-  assert.match(html, /id="crypto-placeholder"[^>]*disabled/);
+  assert.doesNotMatch(html, /sponsor-placeholder|crypto-placeholder|Sponsor link — not configured yet/);
+  assert.match(html, /coffee icon/);
+  assert.match(html, /arj-donate\.pages\.dev/);
   assert.match(html, /not configured yet/);
   assert.match(html, /does\s+not grant Pro, charge you, or send the key anywhere/);
-  assert.match(html, /Do not send crypto to/);
+  assert.match(html, /Do not send money or crypto to/);
   assert.match(html, /Included free/);
   assert.match(html, /Planned Pro extras/);
   assert.match(app, /attemptLicenseActivation/);
@@ -105,18 +106,22 @@ test("no wallet address, checkout link, or non-A.R.J credit is published", () =>
   assert.doesNotMatch(published, /\bbc1[ac-hj-np-z02-9]{25,}\b/i);
   assert.doesNotMatch(published, /\b0x[a-fA-F0-9]{40}\b/);
   assert.doesNotMatch(published, /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/);
-  assert.doesNotMatch(published, /href="[^"]*(checkout|sponsor|donate|paypal|stripe)/i);
+  // The one approved A.R.J donate page (coffee icon) is allowed; every
+  // other checkout/sponsor/donate/payment href stays forbidden.
+  assert.doesNotMatch(
+    published.replaceAll('href="https://arj-donate.pages.dev"', ""),
+    /href="[^"]*(checkout|sponsor|donate|paypal|stripe)/i);
   assert.match(published, /A\.R\.J/);
   assert.doesNotMatch(published, /ARJO|[\u0600-\u06FF]/);
 });
 
-test("README and guides explain free plan, placeholders, and license limits", () => {
+test("README and guides explain free plan, donate page, and license limits", () => {
   for (const text of [read("README.md"), read("GUIDE.md"), read("guide.js")]) {
     assert.match(text, /Pro (&|and) Support/);
     assert.match(text, /not configured yet/);
-    assert.match(text, /no sponsor link, checkout, payment provider, or crypto wallet address/);
+    assert.match(text, /arj-donate\.pages\.dev/);
     assert.match(text, /license verifier/);
     assert.match(text, /not locked behind Pro/);
   }
-  assert.match(read("sw.js"), /focusforge-v10/);
+  assert.match(read("sw.js"), /focusforge-v13/);
 });

@@ -1,7 +1,7 @@
 /* FocusForge service worker: offline shell + persistent notifications. */
 "use strict";
 
-const CACHE = "focusforge-v10";
+const CACHE = "focusforge-v13";
 // Required shell: without these the app cannot run offline, so a failure
 // here fails the install and the previous worker keeps serving.
 // Optional assets (icons): one missing or renamed icon must never break
@@ -23,6 +23,8 @@ const OPTIONAL_SHELL = [
   "icon-maskable-512.png",
   "apple-touch-icon.png",
   "favicon.ico",
+  "arj-home.webp",
+  "arj-donate.webp",
 ];
 
 self.addEventListener("install", (event) => {

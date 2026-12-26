@@ -1536,7 +1536,7 @@ els.licenseReset?.addEventListener("click", () => {
 });
 $("brand-home")?.addEventListener("click", (event) => {
   event.preventDefault();
-  window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+  document.querySelector(".app")?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
   els.timerCard.setAttribute("tabindex", "-1");
   els.timerCard.focus({ preventScroll: true });
 });
