@@ -17,16 +17,16 @@
 
 **Live demo:** [arj-codex.github.io/focusforge](https://arj-codex.github.io/focusforge)
 
-**By A.R.J** · [Repository](https://github.com/ARJ-CODEX/focusforge)
+[Repository](https://github.com/ARJ-CODEX/focusforge)
 
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.3 (2026-12-26)
+**Current version:** 1.0.5 (2026-12-27)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.3`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.5`)
 
-Version 1.0.3 is a native Android release by A.R.J. Download `FocusForge-1.0.3-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.
+Version 1.0.5 is a native Android release. Download `FocusForge-1.0.5-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.
 
 ### Verify before installing
 
@@ -50,21 +50,24 @@ Back inside FocusForge works immediately: it closes the open panel, sheet, or vi
 - Task tracker with a pinned current task, delete/clear-completed undo, full keyboard operation, and per-task focus minutes/session attribution captured at session start (preserved through pause, reload, and catch-up)
 - Optional Screen Wake Lock while a phase runs, with visible held status, release on pause/hide/exit, re-acquire on return, and silent fallback where unsupported
 - Local-calendar daily sessions, focus minutes, day streak, and a free 7-day focus history chart
+- Long-term reports for 30/90/365 days with best day, strongest weekday, best focus hour (recorded from this version onward), and CSV export — included free, computed on-device
+- Saved focus profiles (up to 12 named duration/break/cycle/goal/alert presets), daily focus goal with progress ring and summary, and task tags/projects with filter, rename, delete, and estimate-vs-actual sessions
+- Ambient sound generated on the device (rain, deep noise, soft noise) with volume control; no downloads or account, works offline
 - JSON export, validated import, and clear-all-data controls; warnings appear on every storage failure episode if browser storage is unavailable or full (Settings stays open instead of claiming an unsaved save), and corrupt saved data or individual invalid records are preserved as a backup copy with a warning instead of being silently dropped; if storage is too full to preserve the original, FocusForge says so and refuses to overwrite it
 - Dark and light themes; first visit follows the system preference, then the chosen theme is saved
 - Optional completion chime, vibration, and service-worker notifications where the browser supports them, with honest in-app limits: blocked notifications or un-unlockable sound are stated at Start, and no web app can ring an alarm while the browser or device is fully closed
 - Clear menu, Back, and Close navigation, including Escape and browser Back for overlays and dialogs
 - Complete user guide inside the app and in [GUIDE.md](GUIDE.md)
-- Clear Pro & Support section: current features stay free, planned Pro extras are feature-flagged off, and voluntary support goes through the coffee icon / official donate page (arj-donate.pages.dev)
+- Clear Pro & Support section: current and advanced features stay free, and voluntary support goes through the coffee icon / official donate page (arj-donate.pages.dev)
 - Branded PNG statistics share card
 - Installable/offline-ready PWA shell (including the guide and all icon formats) after the first successful load over HTTPS or localhost; a missing icon file cannot break installation or offline use, and the service worker only ever reads or deletes its own `focusforge-*` caches, never another app's on the same origin
 - Responsive, touch-friendly controls with no horizontal overflow at 320/360 px even at 150–200% font size, strict Content Security Policy, and reduced-motion support
 
 ## Pro & Support
 
-FocusForge is free and genuinely useful as it is: the timer, tasks, statistics, 7-day history, offline use, export/import, notifications, and screen wake lock are included free and are not locked behind Pro.
+FocusForge is free and genuinely useful as it is: the timer, tasks, statistics, 7-day history, 30/90/365-day reports with CSV, saved profiles, ambient sound, daily goal, offline use, export/import, notifications, and screen wake lock are included free and are not locked behind Pro.
 
-Planned Pro extras (advanced focus reports, saved focus profiles, and extended long-term insights) are **not available yet** and are feature-flagged off in this build.
+Advanced focus reports, saved focus profiles, and extended long-term insights are **included free** for everyone in this build, together with a daily goal ring, on-device ambient sound, and task tags with estimate-vs-actual sessions.
 
 To support A.R.J voluntarily, use the coffee icon in the app or the official donate page (https://arj-donate.pages.dev). Pro checkout is **not configured yet**, so Pro cannot be bought and nothing is charged in the app. Do not send money or crypto to any other address or page claiming to represent FocusForge or A.R.J.
 

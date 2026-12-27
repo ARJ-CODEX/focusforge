@@ -22,7 +22,7 @@ test("support config is placeholder-only with no payment destination", () => {
   });
 });
 
-test("feature flags keep current features free and planned Pro off", () => {
+test("feature flags keep current and advanced features free", () => {
   const entitlement = Core.sanitizeEntitlementState(null);
   assert.equal(entitlement.plan, "free");
   for (const feature of ["timer", "tasks", "statistics", "history7Day", "exportImport", "wakeLock"]) {
@@ -30,10 +30,10 @@ test("feature flags keep current features free and planned Pro off", () => {
     assert.equal(Core.FEATURE_FLAGS[feature].tier, "free");
     assert.equal(Core.FEATURE_FLAGS[feature].available, true);
   }
-  for (const feature of ["advancedReports", "focusProfiles", "extendedInsights"]) {
-    assert.equal(Core.hasFeature(entitlement, feature), false, feature);
-    assert.equal(Core.FEATURE_FLAGS[feature].tier, "pro");
-    assert.equal(Core.FEATURE_FLAGS[feature].available, false);
+  for (const feature of ["advancedReports", "focusProfiles", "extendedInsights", "ambientSound", "dailyGoal"]) {
+    assert.equal(Core.hasFeature(entitlement, feature), true, feature);
+    assert.equal(Core.FEATURE_FLAGS[feature].tier, "free");
+    assert.equal(Core.FEATURE_FLAGS[feature].available, true);
   }
   assert.equal(Core.hasFeature(entitlement, "unknownFeature"), false);
 });
@@ -50,7 +50,7 @@ test("stored Pro claims are downgraded without a configured verifier", () => {
     const entitlement = Core.sanitizeEntitlementState(hostile);
     assert.equal(entitlement.plan, "free");
     assert.equal(entitlement.verified, false);
-    assert.equal(entitlement.features.advancedReports, false);
+    assert.equal(entitlement.features.advancedReports, true); // free for everyone, no entitlement needed
   }
 });
 
@@ -94,7 +94,7 @@ test("Pro & Support UI is clear, reachable, and points support to the coffee ico
   assert.match(html, /does\s+not grant Pro, charge you, or send the key anywhere/);
   assert.match(html, /Do not send money or crypto to/);
   assert.match(html, /Included free/);
-  assert.match(html, /Planned Pro extras/);
+  assert.match(html, /Now included free/);
   assert.match(app, /attemptLicenseActivation/);
   assert.match(app, /renderProSupport/);
   assert.doesNotMatch(app, /setJSON\(KEYS\.entitlement,[^)]*license/i);
@@ -123,5 +123,5 @@ test("README and guides explain free plan, donate page, and license limits", () 
     assert.match(text, /license verifier/);
     assert.match(text, /not locked behind Pro/);
   }
-  assert.match(read("sw.js"), /focusforge-v13/);
+  assert.match(read("sw.js"), /focusforge-v16/);
 });

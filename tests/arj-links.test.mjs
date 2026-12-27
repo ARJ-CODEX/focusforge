@@ -47,7 +47,7 @@ test("A.R.J links: CSP stays self-only and SW precaches the icons", () => {
   const html = read("index.html");
   assert.match(html, /img-src 'self' data: blob:/);
   const sw = read("sw.js");
-  assert.match(sw, /const CACHE = "focusforge-v13";/);
+  assert.match(sw, /const CACHE = "focusforge-v16";/);
   for (const asset of ["arj-home.webp", "arj-donate.webp"]) {
     assert.match(sw, new RegExp(`"${asset.replace(".", "\\.")}"`), `${asset} in SW shell`);
   }

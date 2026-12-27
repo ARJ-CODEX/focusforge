@@ -1,15 +1,15 @@
 # FocusForge User Guide
 
-FocusForge is a Pomodoro timer and task tracker by A.R.J.
+FocusForge is a Pomodoro timer and task tracker.
 
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.3 (2026-12-26)
+**Current version:** 1.0.5 (2026-12-27)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.3`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/focusforge/releases) (tag `v1.0.5`)
 
-Version 1.0.3 is a native Android release by A.R.J. Download `FocusForge-1.0.3-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.
+Version 1.0.5 is a native Android release. Download `FocusForge-1.0.5-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.
 
 ### Verify before installing
 
@@ -57,11 +57,15 @@ Sessions today, focus minutes, and the day streak use your local calendar day, i
 
 The Last 7 days chart shows focus minutes per day from a local history kept for up to 366 days.
 
+The Long-term report shows 30, 90, or 365 days: total focus minutes and sessions, active days, average per active day, best day, strongest weekday, and best focus hour (hour patterns are recorded from this version onward and are never invented for older history). Download CSV saves one row per day.
+
+Focus profiles save your current durations, breaks, cycle, daily goal, and alert choices under a name (up to 12). Apply switches settings when no phase is in progress, so credited minutes stay exact. The Daily goal ring tracks today's focus minutes against the goal set in Settings (0 turns it off). Ambient sound (rain, deep noise, soft noise) is generated on this device with a volume control; it needs no download or account and works offline. Tasks can carry a tag/project and an estimated number of sessions, shown next to the actual sessions completed.
+
 A streak continues when you complete a focus session on consecutive local days and resets after a missed day. Clock or timezone changes do not erase an earned streak: if the clock moves backwards, sessions still count and the streak is preserved, and a running phase never gains time beyond the remaining time that was saved.
 
 ## Settings
 
-Focus minutes: 1 to 90. Short break: 1 to 30. Long break: 1 to 60. Long break every: 2 to 8 sessions. Invalid values are reported and are not saved.
+Focus minutes: 1 to 90. Short break: 1 to 30. Long break: 1 to 60. Long break every: 2 to 8 sessions. Daily goal: 0 to 720 focus minutes (0 turns it off). Invalid values are reported and are not saved.
 
 Auto-start breaks and auto-start next focus control phase transitions. Completion sound and vibration and completion notifications can each be turned off.
 
@@ -115,9 +119,9 @@ License key says format is valid but plan stays Free: that is expected in this b
 
 ## Pro and Support
 
-FocusForge is free and genuinely useful as it is. The Pomodoro timer, tasks with per-task focus attribution, daily statistics, streaks, 7-day history, offline use, export/import, notifications, and screen wake lock are included free and are not locked behind Pro.
+FocusForge is free and genuinely useful as it is. The Pomodoro timer, tasks with per-task focus attribution, daily statistics, streaks, 7-day history, 30/90/365-day reports with CSV, saved profiles, ambient sound, daily goal, offline use, export/import, notifications, and screen wake lock are included free and are not locked behind Pro.
 
-Planned Pro extras — advanced focus reports, saved focus profiles, and extended long-term insights — are not available yet. They are feature-flagged off in this build, so the app does not pretend they can be bought or unlocked today.
+Advanced focus reports (30/90/365 days with CSV export), saved focus profiles, extended long-term insights, a daily goal ring, on-device ambient sound, and task tags with estimate-vs-actual sessions are included free for everyone in this build. Nothing needs to be bought or unlocked.
 
 To support A.R.J voluntarily, tap the coffee icon in the menu or footer — it opens the official donate page (arj-donate.pages.dev). Pro checkout is not configured yet, so Pro cannot be bought and nothing is charged here. Do not send money or crypto to any other address or page claiming to represent FocusForge or A.R.J.
 

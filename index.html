@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="FocusForge — a Pomodoro timer and task tracker by A.R.J. Free, private, and focused. Your data stays on your device." />
+  <meta name="description" content="FocusForge — a Pomodoro timer and task tracker. Free, private, and focused. Your data stays on your device." />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'" />
   <title>FocusForge — Pomodoro Timer &amp; Task Tracker</title>
   <meta name="theme-color" content="#0A0A0C" />
@@ -106,8 +106,16 @@
           maxlength="120"
           aria-label="New task"
         />
+        <input type="text" id="task-tag" class="task-tag-input" placeholder="Tag / project (optional)" maxlength="32" aria-label="Task tag or project" />
+        <input type="number" id="task-estimate" class="task-estimate-input" min="0" max="99" step="1" inputmode="numeric" placeholder="Est. sessions" aria-label="Estimated focus sessions" lang="en" dir="ltr" />
         <button type="submit" class="btn btn-primary btn-small">Add</button>
       </form>
+      <div class="tag-tools">
+        <label>Filter <select id="tag-filter" aria-label="Filter tasks by tag"><option value="">All tags</option></select></label>
+        <input type="text" id="tag-rename" maxlength="32" placeholder="New tag name" aria-label="New tag name" disabled />
+        <button type="button" class="btn btn-ghost btn-small" id="tag-rename-btn" disabled>Rename tag</button>
+        <button type="button" class="btn btn-ghost btn-small" id="tag-delete-btn" disabled>Delete tag</button>
+      </div>
       <ul class="task-list" id="task-list"></ul>
       <p class="task-hint">Tap a task to work on it; use its box to mark it done.</p>
       <p class="task-empty" id="task-empty">No tasks yet. Add one above, or just press Start to focus without a task.</p>
@@ -139,21 +147,58 @@
         </div>
         <div class="week-bars" id="week-bars" role="img" aria-label="Focus minutes for the last seven days"></div>
       </div>
+      <div class="week-card goal-card">
+        <div class="goal-ring-wrap" role="img" id="goal-ring-wrap" aria-label="Daily goal progress">
+          <svg viewBox="0 0 80 80" class="goal-ring" aria-hidden="true"><circle class="goal-track" cx="40" cy="40" r="34"></circle><circle class="goal-fill" id="goal-fill" cx="40" cy="40" r="34"></circle></svg>
+          <span class="goal-pct" id="goal-pct">0%</span>
+        </div>
+        <div class="goal-text"><h2>Daily goal</h2><p id="goal-summary">Set a daily goal in Settings.</p></div>
+      </div>
+      <div class="week-card report-card">
+        <div class="week-header"><h2>Long-term report</h2>
+          <div class="report-ranges" role="group" aria-label="Report range">
+            <button type="button" class="btn btn-ghost btn-small report-range active" data-days="30" aria-pressed="true">30 days</button>
+            <button type="button" class="btn btn-ghost btn-small report-range" data-days="90" aria-pressed="false">90 days</button>
+            <button type="button" class="btn btn-ghost btn-small report-range" data-days="365" aria-pressed="false">365 days</button>
+          </div>
+        </div>
+        <p class="report-summary" id="report-summary" role="status"></p>
+        <button type="button" class="btn btn-ghost btn-small" id="report-csv">Download CSV</button>
+      </div>
+      <div class="week-card profiles-card">
+        <div class="week-header"><h2>Focus profiles</h2><span id="profiles-count"></span></div>
+        <form class="profile-form" id="profile-form" autocomplete="off">
+          <input type="text" id="profile-name" maxlength="40" placeholder="Profile name, e.g. Deep work" aria-label="New profile name" />
+          <button type="submit" class="btn btn-primary btn-small">Save current settings</button>
+        </form>
+        <ul class="profile-list" id="profile-list"></ul>
+        <p class="task-hint">Profiles store durations, breaks, cycle, goal, and alert choices on this device only.</p>
+      </div>
+      <div class="week-card ambient-card">
+        <div class="week-header"><h2>Ambient sound</h2><span id="ambient-status">Off</span></div>
+        <div class="ambient-controls">
+          <label>Sound <select id="ambient-type" aria-label="Ambient sound type">
+            <option value="rain">Rain</option><option value="brown">Deep noise</option><option value="pink">Soft noise</option>
+          </select></label>
+          <label>Volume <input type="range" id="ambient-volume" min="0" max="100" value="40" aria-label="Ambient volume" /></label>
+          <button type="button" class="btn btn-primary btn-small" id="ambient-toggle" aria-pressed="false">Play</button>
+        </div>
+        <p class="task-hint">Generated on this device. No downloads, no account, works offline.</p>
+      </div>
     </section>
 
     <!-- ======= Pro & Support ======= -->
     <section class="pro-card" id="pro-support-section" aria-labelledby="pro-support-title">
       <div class="pro-header">
         <div>
-          <p class="pro-eyebrow">By A.R.J</p>
           <h2 id="pro-support-title">Pro &amp; Support</h2>
         </div>
         <span class="plan-badge" id="plan-badge">Free plan</span>
       </div>
       <p class="pro-intro">
         FocusForge is free and genuinely useful as it is. The timer, tasks, statistics,
-        7-day history, export/import, notifications, and screen wake lock are not locked
-        behind Pro.
+        30/90/365-day reports with CSV export, saved focus profiles, ambient sound,
+        daily goal, export/import, notifications, and screen wake lock are included free.
       </p>
 
       <div class="pro-grid">
@@ -162,13 +207,15 @@
           <ul>
             <li>Pomodoro timer with breaks and cycle tracking</li>
             <li>Tasks with per-task focus attribution</li>
-            <li>Daily statistics, streaks, and 7-day history</li>
+            <li>Daily statistics, streaks, 7-day history, and 30/90/365-day reports with CSV</li>
+            <li>Saved focus profiles, daily goal ring, and on-device ambient sound</li>
+            <li>Task tags/projects with estimate-vs-actual sessions</li>
             <li>Offline use, export/import, and local-only data</li>
           </ul>
         </div>
         <div class="pro-panel">
-          <h3>Planned Pro extras</h3>
-          <p class="pro-note">Not available yet. These planned extras are feature-flagged off in this build:</p>
+          <h3>Now included free</h3>
+          <p class="pro-note">Advanced reports, saved profiles, and long-term insights are available to everyone in this build:</p>
           <ul>
             <li>Advanced focus reports</li>
             <li>Saved focus profiles</li>
@@ -216,8 +263,7 @@
 
     <footer class="footer">
       <p>
-        By A.R.J
-        · Data stays on your device ·
+        Data stays on your device ·
         <button type="button" class="footer-guide" id="footer-guide">Guide</button> ·
         <button type="button" class="footer-guide" id="footer-pro-support">Pro &amp; Support</button>
       </p>
@@ -246,6 +292,9 @@
         </label>
         <label>Long break (min)
           <input type="number" id="set-long" min="1" max="60" step="1" inputmode="numeric" / lang="en" dir="ltr">
+        </label>
+        <label>Daily goal (focus minutes, 0 = off)
+          <input type="number" id="set-goal" min="0" max="720" step="5" inputmode="numeric" / lang="en" dir="ltr">
         </label>
         <label>Long break every (sessions)
           <input type="number" id="set-cycle" min="2" max="8" step="1" inputmode="numeric" / lang="en" dir="ltr">

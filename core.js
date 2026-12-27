@@ -16,6 +16,7 @@
     soundEnabled: true,
     notificationsEnabled: true,
     keepScreenAwake: true,
+    dailyGoalMin: 100,
   });
   const MODES = Object.freeze(["focus", "short", "long"]);
   const MODE_MAX_MINUTES = Object.freeze({ focus: 90, short: 30, long: 60 });
@@ -30,6 +31,8 @@
   const MAX_CATCHUP_TRANSITIONS = 16;
   const MAX_CATCHUP_WINDOW_MS = 4 * 60 * 60 * 1000;
   const MAX_HISTORY_DAYS = 366;
+  const MAX_PROFILES = 12;
+  const AMBIENT_TYPES = Object.freeze(["rain", "brown", "pink"]);
   const STORAGE_KEYS = Object.freeze({
     settings: "focusforge.settings",
     tasks: "focusforge.tasks",
@@ -38,11 +41,12 @@
     theme: "focusforge.theme",
     timer: "focusforge.timer",
     entitlement: "focusforge.entitlement",
+    profiles: "focusforge.profiles",
   });
   /*
-   * Pro/Support architecture. Current FocusForge features stay free.
-   * Planned Pro features are feature-flagged off until A.R.J configures a
-   * real payment provider and a license verifier. Sponsor and crypto values
+   * Pro/Support architecture. All FocusForge features, including advanced
+   * reports and saved profiles, stay free for everyone. No payment
+   * provider or license verifier is configured. Sponsor and crypto values
    * are deliberate null placeholders: no wallet address, checkout, or sponsor
    * link is published in this build, and the UI must say so plainly.
    */
@@ -60,9 +64,11 @@
     history7Day: Object.freeze({ tier: "free", available: true }),
     exportImport: Object.freeze({ tier: "free", available: true }),
     wakeLock: Object.freeze({ tier: "free", available: true }),
-    advancedReports: Object.freeze({ tier: "pro", available: false }),
-    focusProfiles: Object.freeze({ tier: "pro", available: false }),
-    extendedInsights: Object.freeze({ tier: "pro", available: false }),
+    advancedReports: Object.freeze({ tier: "free", available: true }),
+    focusProfiles: Object.freeze({ tier: "free", available: true }),
+    extendedInsights: Object.freeze({ tier: "free", available: true }),
+    ambientSound: Object.freeze({ tier: "free", available: true }),
+    dailyGoal: Object.freeze({ tier: "free", available: true }),
   });
   const LICENSE_KEY_PATTERN = /^FF-PRO-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})$/;
   const LEGACY_KEYS = Object.freeze({
@@ -104,6 +110,7 @@
       soundEnabled: bool(raw.soundEnabled, DEFAULT_SETTINGS.soundEnabled),
       notificationsEnabled: bool(raw.notificationsEnabled, DEFAULT_SETTINGS.notificationsEnabled),
       keepScreenAwake: bool(raw.keepScreenAwake, DEFAULT_SETTINGS.keepScreenAwake),
+      dailyGoalMin: clampInt(raw.dailyGoalMin, 0, 720, DEFAULT_SETTINGS.dailyGoalMin),
     };
   }
   // Strict validation for the settings form: empty or out-of-range input is
@@ -116,9 +123,11 @@
       ["shortMin", 1, 30, "Short break must be a whole number from 1 to 30."],
       ["longMin", 1, 60, "Long break must be a whole number from 1 to 60."],
       ["sessionsBeforeLong", 2, 8, "Sessions before a long break must be a whole number from 2 to 8."],
+      ["dailyGoalMin", 0, 720, "Daily goal must be a whole number from 0 to 720 minutes (0 turns it off)."],
     ];
     const values = {};
     for (const [name, min, max, message] of fields) {
+      if (name === "dailyGoalMin" && raw[name] === undefined) { values[name] = DEFAULT_SETTINGS.dailyGoalMin; continue; }
       const text = String(raw[name] ?? "").trim();
       const n = Number(text);
       if (!text || !Number.isInteger(n) || n < min || n > max) errors[name] = message;
@@ -161,6 +170,8 @@
         focusMinutes: clampInt(item.focusMinutes, 0, 10000000, 0),
         focusSessions: clampInt(item.focusSessions, 0, 100000, 0),
         createdAt: Number.isFinite(created) && created > 0 && created < 4102444800000 ? created : 0,
+        tag: cleanText(item.tag, 32),
+        estimateSessions: clampInt(item.estimateSessions, 0, 99, 0),
       });
     }
     return out;
@@ -221,6 +232,21 @@
     }
     return out;
   }
+  function sanitizeHourBuckets(input) {
+    const out = Array.from({ length: 24 }, () => 0);
+    if (!Array.isArray(input)) return out;
+    for (let h = 0; h < 24; h++) out[h] = clampInt(input[h], 0, 10000000, 0);
+    return out;
+  }
+  function sanitizeHourHistory(input, today = localDateKey()) {
+    const out = {}; if (!isPlainObject(input)) return out;
+    const earliest = shiftDateKey(today, -(MAX_HISTORY_DAYS - 1));
+    for (const key of Object.keys(input).sort()) {
+      if (!parseDateKey(key) || key < earliest || key > today) continue;
+      const buckets = sanitizeHourBuckets(input[key]);
+      if (buckets.some((v) => v > 0)) out[key] = buckets;
+    } return out;
+  }
   function sanitizeStats(input, today = localDateKey()) {
     const raw = isPlainObject(input) ? input : {};
     const date = parseDateKey(raw.date) ? raw.date : today;
@@ -240,6 +266,8 @@
         ? raw.creditedPhases.filter((k) => typeof k === "string" && k.length <= 64).slice(-64)
         : [],
       history: sanitizeHistory(raw.history, today),
+      hourBuckets: sanitizeHourBuckets(raw.hourBuckets),
+      hourHistory: sanitizeHourHistory(raw.hourHistory, today),
     };
     if (stats.date !== today) {
       // Preserve the finished day in history before resetting today counters.
@@ -277,6 +305,15 @@
     stats.focusMinutes = Math.min(10000000, stats.focusMinutes + credited);
     stats.cycleSessions = Math.min(8, stats.cycleSessions + 1);
     stats.history[completionDay] = { sessions: stats.sessions, focusMinutes: stats.focusMinutes };
+    const hour = new Date(completedAt).getHours();
+    if (hour >= 0 && hour < 24) {
+      stats.hourBuckets = sanitizeHourBuckets(stats.hourBuckets);
+      stats.hourBuckets[hour] = Math.min(10000000, stats.hourBuckets[hour] + credited);
+      stats.hourHistory = sanitizeHourHistory(stats.hourHistory, completionDay);
+      const dayBuckets = stats.hourHistory[completionDay] || Array.from({length:24},()=>0);
+      dayBuckets[hour] = Math.min(10000000, dayBuckets[hour] + credited);
+      stats.hourHistory[completionDay] = dayBuckets;
+    }
     if (stats.lastFocusDay && stats.lastFocusDay > completionDay) {
       // Clock moved backwards (or timezone travel): the earned streak and
       // its last-focus day are in the future relative to this completion.
@@ -298,6 +335,56 @@
       days.push({ date, sessions: entry.sessions, focusMinutes: entry.focusMinutes });
     }
     return days;
+  }
+  function sanitizeProfiles(input) {
+    if (!Array.isArray(input)) return [];
+    const seen = new Set(); const out = [];
+    for (const item of input) {
+      if (out.length >= MAX_PROFILES) break;
+      if (!isPlainObject(item)) continue;
+      const name = cleanText(item.name, 40);
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      let id = cleanText(item.id, 80);
+      if (!id || out.some((p) => p.id === id)) id = `profile-${out.length + 1}-${Math.abs(hashCode(name))}`;
+      out.push({ id, name, settings: sanitizeSettings(item.settings) });
+    }
+    return out;
+  }
+  // Long-term report over the bounded daily history (366 days retained).
+  // Best hour sums dated hourHistory inside the selected range only;
+  // legacy undated hourBuckets are never attributed to a range.
+  function reportRange(inputStats, days, today = localDateKey()) {
+    const span = [30, 90, 365].includes(days) ? days : 30;
+    const stats = sanitizeStats(inputStats, today);
+    let sessions = 0, focusMinutes = 0, activeDays = 0;
+    let bestDay = null; const weekday = Array.from({length:7},()=>0);
+    const rows = [];
+    for (let offset = span - 1; offset >= 0; offset--) {
+      const date = shiftDateKey(today, -offset);
+      const entry = date === today ? { sessions: stats.sessions, focusMinutes: stats.focusMinutes }
+        : (stats.history[date] || { sessions: 0, focusMinutes: 0 });
+      rows.push({ date, sessions: entry.sessions, focusMinutes: entry.focusMinutes });
+      sessions += entry.sessions; focusMinutes += entry.focusMinutes;
+      if (entry.focusMinutes > 0 || entry.sessions > 0) activeDays += 1;
+      if (!bestDay || entry.focusMinutes > bestDay.focusMinutes) bestDay = { date, focusMinutes: entry.focusMinutes, sessions: entry.sessions };
+      const d = parseDateKey(date); if (d) weekday[d.getDay()] += entry.focusMinutes;
+    }
+    let bestWeekday = 0; for (let i=1;i<7;i++) if (weekday[i] > weekday[bestWeekday]) bestWeekday = i;
+    const buckets = Array.from({length:24},()=>0);
+    for (const row of rows) { const day = stats.hourHistory[row.date]; if (day) for (let h=0;h<24;h++) buckets[h]+=day[h]; }
+    let bestHour = -1; for (let h=0;h<24;h++) if (buckets[h] > 0 && (bestHour < 0 || buckets[h] > buckets[bestHour])) bestHour = h;
+    return { days: span, sessions, focusMinutes, activeDays,
+      averagePerActiveDay: activeDays ? Math.round(focusMinutes / activeDays) : 0,
+      bestDay: bestDay && bestDay.focusMinutes > 0 ? bestDay : null,
+      bestWeekday: weekday[bestWeekday] > 0 ? bestWeekday : -1,
+      bestHour, rows };
+  }
+  function reportCsv(inputStats, days, today = localDateKey()) {
+    const report = reportRange(inputStats, days, today);
+    const lines = ["date,sessions,focus_minutes"];
+    for (const row of report.rows) lines.push(`${row.date},${row.sessions},${row.focusMinutes}`);
+    return lines.join("\r\n") + "\r\n";
   }
   function durationSeconds(settings, mode) {
     const s = sanitizeSettings(settings);
@@ -682,17 +769,21 @@
       entitlement: sanitizeEntitlementState({ status: "format_valid_unverified", updatedAt: now }, config),
     };
   }
+  function listTags(tasks) { const seen=new Map(); for (const t of sanitizeTasks(tasks)) if (t.tag && !seen.has(t.tag.toLowerCase())) seen.set(t.tag.toLowerCase(), t.tag); return [...seen.values()].sort((a,b)=>a.localeCompare(b)); }
+  function renameTag(tasks, from, to) { const cleanFrom=cleanText(from,32), cleanTo=cleanText(to,32); let changed=0; const out=sanitizeTasks(tasks).map(t=>{ if(cleanFrom && cleanTo && t.tag.toLowerCase()===cleanFrom.toLowerCase() && t.tag!==cleanTo){changed++; return {...t,tag:cleanTo};} return t;}); return {tasks:out, changed}; }
+  function deleteTag(tasks, tag) { const clean=cleanText(tag,32); let changed=0; const out=sanitizeTasks(tasks).map(t=>{ if(clean && t.tag.toLowerCase()===clean.toLowerCase()){changed++; return {...t,tag:""};} return t;}); return {tasks:out, changed}; }
   function buildExport(data, exportedAt = new Date().toISOString()) {
     const raw = isPlainObject(data) ? data : {};
     return {
       app: "FocusForge",
-      version: 2,
+      version: 3,
       exportedAt,
       settings: sanitizeSettings(raw.settings),
       tasks: sanitizeTasks(raw.tasks),
       selectedTaskId: typeof raw.selectedTaskId === "string" ? raw.selectedTaskId : null,
       stats: sanitizeStats(raw.stats),
       theme: raw.theme === "light" ? "light" : "dark",
+      profiles: sanitizeProfiles(raw.profiles),
     };
   }
   function parseImport(input, today = localDateKey()) {
@@ -701,10 +792,11 @@
     // promises; a partial or foreign JSON must never wipe missing
     // sections back to defaults.
     if (input.app !== "FocusForge") return null;
-    if (input.version !== 1 && input.version !== 2) return null;
+    if (![1, 2, 3].includes(input.version)) return null;
     if (!isPlainObject(input.settings) || !Array.isArray(input.tasks)) return null;
-    if (input.version === 2 && (!isPlainObject(input.stats)
+    if (input.version >= 2 && (!isPlainObject(input.stats)
       || (input.theme !== "dark" && input.theme !== "light"))) return null;
+    if (input.version === 3 && !Array.isArray(input.profiles)) return null;
     const tasks = sanitizeTasks(input.tasks);
     const selected = typeof input.selectedTaskId === "string" ? input.selectedTaskId : null;
     return {
@@ -713,15 +805,16 @@
       selectedTaskId: tasks.some((t) => t.id === selected && !t.done) ? selected : null,
       stats: sanitizeStats(input.stats, today),
       theme: input.theme === "light" ? "light" : "dark",
+      profiles: input.version === 3 ? sanitizeProfiles(input.profiles) : null,
     };
   }
   return {
-    DEFAULT_SETTINGS, MODES, STORAGE_KEYS, LEGACY_KEYS, MAX_TASKS, MAX_HISTORY_DAYS,
+    DEFAULT_SETTINGS, MODES, STORAGE_KEYS, LEGACY_KEYS, MAX_TASKS, MAX_HISTORY_DAYS, MAX_PROFILES, AMBIENT_TYPES,
     MAX_CATCHUP_TRANSITIONS, MAX_CATCHUP_WINDOW_MS,
     clampInt, cleanText, sanitizeSettings, validateSettingsInput, sanitizeTasks,
     sanitizeStats, sanitizeTimerState,
     localDateKey, parseDateKey, shiftDateKey, normalizeStreak, recordFocusSession,
-    weeklyHistory, durationSeconds, nextModeAfterFocus, skipTargetMode, freshTimerState,
+    weeklyHistory, sanitizeProfiles, sanitizeHourHistory, listTags, renameTag, deleteTag, sanitizeHourBuckets, reportRange, reportCsv, durationSeconds, nextModeAfterFocus, skipTargetMode, freshTimerState,
     advanceExpiredTimer, remainingMsAt, formatTime, shouldHandleShortcut,
     createSafeStorage, migrateLegacyStorage, quarantineCorruptValue, buildExport, parseImport,
     creditCompletedTasks, createWakeLockController,

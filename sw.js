@@ -1,7 +1,7 @@
 /* FocusForge service worker: offline shell + persistent notifications. */
 "use strict";
 
-const CACHE = "focusforge-v13";
+const CACHE = "focusforge-v16";
 // Required shell: without these the app cannot run offline, so a failure
 // here fails the install and the previous worker keeps serving.
 // Optional assets (icons): one missing or renamed icon must never break

@@ -68,5 +68,5 @@ test("wiring: clock reset, undo invalidation, stale confirm, deselect, SW shell"
   assert.match(app, /freshTimerState\(timerState\.mode, settings, timerState\.taskId\)/);
   const sw = read("sw.js");
   assert.match(sw, /"locale-en\.js"/);
-  assert.match(sw, /focusforge-v13/);
+  assert.match(sw, /focusforge-v16/);
 });

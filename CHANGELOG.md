@@ -2,6 +2,16 @@
 
 Official downloads: https://github.com/ARJ-CODEX/focusforge/releases
 
+## [1.0.5] - 2026-12-27
+
+- Pre-release review patches: ambient sound can no longer start after being stopped or superseded while audio was resuming, and Clear all data plus the Privacy guide now explicitly name saved focus profiles (the confirmation lists the profile names being removed).
+- Review fixes: older backups without profiles now keep current focus profiles (disclosed before import), ambient sound reports Playing only when audio is actually running (muted state disclosed, rain modulation fully stopped), best focus hour is computed from dated data inside the selected report range, and task tags can be filtered, renamed, and deleted.
+- Advanced features included free for everyone: 30/90/365-day focus reports with best day/weekday/hour patterns and CSV export, saved focus profiles, on-device ambient sound (rain/deep/soft noise with volume), daily focus goal with progress ring and summary, and task tags/projects with estimate-vs-actual sessions. All data stays on the device and works offline. Service worker cache updated.
+
+## [1.0.4] - 2026-12-27
+
+- Removed the standalone author-credit text from the interface; the © A.R.J line under the A.R.J link icons remains. Service worker cache updated.
+
 ## [1.0.3] - 2026-12-26
 
 - Added the A.R.J link icons (GitHub, A.R.J apps home, and coffee donate) in the menu/sidebar and fixed bottom footer where the layout allows, with the official donate page for voluntary support.

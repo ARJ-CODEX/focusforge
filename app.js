@@ -60,6 +60,11 @@ const lastKnownRaw = {};
 let settingsOpenedRaw = undefined;
 let lastTickAt = 0;
 let entitlement = Core.sanitizeEntitlementState(null);
+let profiles = [];
+let reportDays = 30;
+let ambient = null;
+let ambientGeneration = 0; // guards async start against stop/type-change/pagehide races
+let tagFilter = "";
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -72,6 +77,8 @@ const els = {
   themeToggle: $("theme-toggle"), themeIcon: $("theme-icon"),
   statSessions: $("stat-sessions"), statMinutes: $("stat-minutes"), statStreak: $("stat-streak"),
   weekBars: $("week-bars"), weekTotal: $("week-total"),
+  goalFill: $("goal-fill"), goalPct: $("goal-pct"), goalSummary: $("goal-summary"), goalWrap: $("goal-ring-wrap"),
+  reportSummary: $("report-summary"), profileList: $("profile-list"), profilesCount: $("profiles-count"),
   settingsModal: $("settings-modal"), menu: $("app-menu"), menuButton: $("menu-btn"),
   confirmModal: $("confirm-modal"), storageWarning: $("storage-warning"),
   undoToast: $("undo-toast"), undoText: $("undo-text"),
@@ -178,6 +185,7 @@ function persistTasks() {
 }
 function persistStats() { return persistJSON(KEYS.stats, stats); }
 function persistSettings() { return persistJSON(KEYS.settings, settings); }
+function persistProfiles() { return persistJSON(KEYS.profiles, profiles); }
 function persistEntitlement() {
   // Persist only sanitized plan/status metadata. A license key is never stored.
   const { plan, status, verified, source, updatedAt } = entitlement;
@@ -265,6 +273,7 @@ function loadState() {
     noteDroppedRecords(KEYS.stats, "some history records");
   }
   entitlement = Core.sanitizeEntitlementState(readStoredJSON(KEYS.entitlement, null, "license check state", (v) => v === null || isPlainObjectValue(v)));
+  profiles = Core.sanitizeProfiles(readStoredJSON(KEYS.profiles, [], "focus profiles", Array.isArray));
   const restored = Core.sanitizeTimerState(readStoredJSON(KEYS.timer, null, "timer", (v) => v === null || isPlainObjectValue(v)), settings);
   if (restored) {
     timerSyncUpdatedAt = restored.updatedAt || 0;
@@ -312,7 +321,7 @@ function loadState() {
  * can abort an action the user aimed at the old state.
  */
 function adoptExternalState() {
-  const changed = { timer: false, tasks: false, settings: false, stats: false, any: false };
+  const changed = { timer: false, tasks: false, settings: false, stats: false, profiles: false, any: false };
   const parseExternal = (raw, fallback, isValidShape) => {
     if (raw === null) return { ok: true, value: fallback };
     try {
@@ -380,13 +389,20 @@ function adoptExternalState() {
     const parsed = parseExternal(rawEntitlement, null, (v) => v === null || isPlainObjectValue(v));
     if (parsed.ok) entitlement = Core.sanitizeEntitlementState(parsed.value);
   }
+  const rawProfiles = storage.get(KEYS.profiles);
+  if (rawProfiles !== lastKnownRaw[KEYS.profiles]) {
+    lastKnownRaw[KEYS.profiles] = rawProfiles;
+    const parsed = parseExternal(rawProfiles, [], Array.isArray);
+    if (parsed.ok) { profiles = Core.sanitizeProfiles(parsed.value); changed.profiles = true; }
+    else noteExternalCorrupt(KEYS.profiles, "focus profiles");
+  }
   const rawTheme = storage.get(KEYS.theme);
   if (rawTheme !== lastKnownRaw[KEYS.theme]) {
     lastKnownRaw[KEYS.theme] = rawTheme;
     applyTheme(preferredTheme(), false);
   }
   if (changed.settings) syncWakeLock();
-  changed.any = changed.timer || changed.tasks || changed.settings || changed.stats;
+  changed.any = changed.timer || changed.tasks || changed.settings || changed.stats || changed.profiles;
   if (changed.any) {
     // An undo aimed at state another tab replaced must not resurrect it:
     // timer changes and a task list emptied elsewhere invalidate undo.
@@ -395,6 +411,7 @@ function adoptExternalState() {
     renderTasks();
     renderActiveTask();
     renderStats();
+    renderProfiles();
     renderProSupport();
     syncModeButtons();
     setPhaseLabel();
@@ -526,6 +543,152 @@ function renderStats() {
   els.statStreak.textContent = String(stats.streak);
   renderCycleDots();
   renderWeek();
+  renderGoal();
+  renderReport();
+}
+function renderGoal() {
+  const goal = settings.dailyGoalMin || 0;
+  const done = stats.focusMinutes;
+  const pct = goal > 0 ? Math.min(100, Math.round((done / goal) * 100)) : 0;
+  if (els.goalPct) els.goalPct.textContent = goal > 0 ? `${pct}%` : "—";
+  if (els.goalFill) {
+    const c = 2 * Math.PI * 34;
+    els.goalFill.style.strokeDasharray = String(c);
+    els.goalFill.style.strokeDashoffset = String(c * (1 - pct / 100));
+  }
+  if (els.goalSummary) {
+    els.goalSummary.textContent = goal <= 0
+      ? `Today: ${done} focus minutes in ${stats.sessions} session${stats.sessions === 1 ? "" : "s"}. Set a daily goal in Settings to track progress.`
+      : done >= goal
+        ? `Goal reached: ${done} of ${goal} focus minutes today in ${stats.sessions} sessions. End-of-day summary: streak ${stats.streak} day${stats.streak === 1 ? "" : "s"}.`
+        : `${done} of ${goal} focus minutes today (${goal - done} to go) in ${stats.sessions} session${stats.sessions === 1 ? "" : "s"}.`;
+  }
+  if (els.goalWrap) els.goalWrap.setAttribute("aria-label", goal > 0 ? `Daily goal ${pct}% complete, ${done} of ${goal} minutes` : "Daily goal is off");
+}
+const WEEKDAY_NAMES = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function renderReport() {
+  if (!els.reportSummary) return;
+  const r = Core.reportRange(stats, reportDays);
+  const parts = [`Last ${r.days} days: ${r.focusMinutes} focus minutes in ${r.sessions} sessions across ${r.activeDays} active day${r.activeDays === 1 ? "" : "s"}`];
+  if (r.activeDays) parts.push(`average ${r.averagePerActiveDay} minutes per active day`);
+  if (r.bestDay) parts.push(`best day ${r.bestDay.date} (${r.bestDay.focusMinutes} minutes)`);
+  if (r.bestWeekday >= 0) parts.push(`strongest weekday ${WEEKDAY_NAMES[r.bestWeekday]}`);
+  parts.push(r.bestHour >= 0 ? `best focus hour ${String(r.bestHour).padStart(2,"0")}:00` : "best focus hour will appear after new sessions complete");
+  els.reportSummary.textContent = parts.join(" · ") + ".";
+  document.querySelectorAll(".report-range").forEach((btn) => {
+    const active = Number(btn.dataset.days) === reportDays;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}
+function renderProfiles() {
+  if (!els.profileList) return;
+  if (els.profilesCount) els.profilesCount.textContent = `${profiles.length}/${Core.MAX_PROFILES}`;
+  const fragment = document.createDocumentFragment();
+  for (const profile of profiles) {
+    const li = document.createElement("li"); li.className = "profile-item";
+    const label = document.createElement("span"); label.className = "profile-label";
+    label.textContent = `${profile.name} · ${profile.settings.focusMin}/${profile.settings.shortMin}/${profile.settings.longMin} min`;
+    const apply = document.createElement("button"); apply.type = "button";
+    apply.className = "btn btn-ghost btn-small"; apply.textContent = "Apply";
+    apply.setAttribute("aria-label", `Apply profile ${profile.name}`);
+    apply.addEventListener("click", () => applyProfile(profile.id));
+    const del = document.createElement("button"); del.type = "button";
+    del.className = "btn btn-ghost btn-small"; del.textContent = "Delete";
+    del.setAttribute("aria-label", `Delete profile ${profile.name}`);
+    del.addEventListener("click", () => deleteProfile(profile.id));
+    li.append(label, apply, del); fragment.appendChild(li);
+  }
+  els.profileList.replaceChildren(fragment);
+}
+function applyProfile(id) {
+  adoptExternalState();
+  const profile = profiles.find((p) => p.id === id);
+  if (!profile) return;
+  if (timerState.running || timerHasProgress()) {
+    announce("Finish or reset the current phase before applying a profile, so its credited minutes stay exact.");
+    return;
+  }
+  settings = Core.sanitizeSettings(profile.settings);
+  const saved = persistSettings();
+  timerState = Core.freshTimerState(timerState.mode, settings, timerState.taskId);
+  applyTimerState({ announceMessage: saved ? `Profile ${profile.name} applied.` : `Profile ${profile.name} applied for this visit but could not be saved.` });
+  renderStats();
+}
+function deleteProfile(id) {
+  adoptExternalState();
+  const profile = profiles.find((p) => p.id === id);
+  if (!profile) return;
+  profiles = profiles.filter((p) => p.id !== id);
+  const saved = persistProfiles(); renderProfiles();
+  announce(saved ? `Profile ${profile.name} deleted.` : "Profile deleted on screen but could not be saved.");
+}
+function saveProfile(name) {
+  adoptExternalState();
+  const clean = Core.cleanText(String(name || ""), 40);
+  if (!clean) { announce("Give the profile a name first."); return false; }
+  if (profiles.some((p) => p.name.toLowerCase() === clean.toLowerCase())) { announce("A profile with that name already exists."); return false; }
+  if (profiles.length >= Core.MAX_PROFILES) { announce(`Profile list is full at ${Core.MAX_PROFILES}. Delete one first.`); return false; }
+  profiles = Core.sanitizeProfiles([...profiles, {
+    id: `profile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    name: clean, settings: { ...settings },
+  }]);
+  const saved = persistProfiles(); renderProfiles();
+  announce(saved ? `Profile ${clean} saved.` : "Profile saved on screen but could not be stored.");
+  return true;
+}
+// Ambient sound: noise synthesised on-device (no downloads). Every node is
+// stopped and disconnected on toggle-off, type change, or page hide, so no
+// zombie audio graph survives.
+function stopAmbient() {
+  ambientGeneration++; // invalidate any in-flight startAmbient()
+  if (!ambient) { const btn=$("ambient-toggle"); const status=$("ambient-status"); if(btn){btn.textContent="Play";btn.setAttribute("aria-pressed","false");} if(status)status.textContent="Off"; return; }
+  const nodes = ambient; ambient = null;
+  try { nodes.source.stop(); } catch { /* already stopped */ }
+  try { nodes.lfo && nodes.lfo.stop(); } catch { /* already stopped */ }
+  for (const node of [nodes.source, nodes.filter, nodes.gain, nodes.lfo, nodes.lfoGain]) {
+    try { node && node.disconnect(); } catch { /* already disconnected */ }
+  }
+  const btn = $("ambient-toggle"); const status = $("ambient-status");
+  if (btn) { btn.textContent = "Play"; btn.setAttribute("aria-pressed", "false"); }
+  if (status) status.textContent = "Off";
+}
+async function startAmbient() {
+  stopAmbient();
+  const generation = ambientGeneration;
+  if (!unlockAudio() || !audioCtx) { announce("Ambient sound is unavailable in this browser."); return; }
+  try { if (audioCtx.state !== "running") await audioCtx.resume(); } catch { /* judged below */ }
+  if (generation !== ambientGeneration) return; // stopped/superseded while resuming: stay off
+  if (!audioCtx || audioCtx.state !== "running") { announce("Ambient sound could not start in this browser."); return; }
+  const type = Core.AMBIENT_TYPES.includes($("ambient-type")?.value) ? $("ambient-type").value : "rain";
+  const volume = Math.min(100, Math.max(0, Number($("ambient-volume")?.value) || 0)) / 100;
+  const seconds = 2;
+  const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * seconds, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < data.length; i++) {
+    const white = Math.random() * 2 - 1;
+    if (type === "brown") { last = (last + 0.02 * white) / 1.02; data[i] = last * 3.5; }
+    else if (type === "pink") { last = 0.98 * last + 0.02 * white; data[i] = (last * 3 + white * 0.25); }
+    else data[i] = white * 0.6;
+  }
+  const source = audioCtx.createBufferSource(); source.buffer = buffer; source.loop = true;
+  const filter = audioCtx.createBiquadFilter(); filter.type = "lowpass";
+  filter.frequency.value = type === "rain" ? 1400 : type === "brown" ? 420 : 900;
+  const gain = audioCtx.createGain(); gain.gain.value = volume * 0.5;
+  let lfo = null, lfoGain = null;
+  if (type === "rain") {
+    lfo = audioCtx.createOscillator(); lfo.frequency.value = 0.13;
+    lfoGain = audioCtx.createGain(); lfoGain.gain.value = volume * 0.12;
+    lfo.connect(lfoGain); lfoGain.connect(gain.gain); lfo.start();
+  }
+  source.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+  source.start();
+  ambient = { source, filter, gain, lfo, lfoGain, type };
+  const btn = $("ambient-toggle"); const status = $("ambient-status");
+  if (btn) { btn.textContent = "Stop"; btn.setAttribute("aria-pressed", "true"); }
+  if (status) status.textContent = volume > 0 ? "Playing" : "Playing (muted)";
+  announce(volume > 0 ? "Ambient sound playing." : "Ambient sound playing but muted; raise the volume to hear it.");
 }
 function renderWeek() {
   if (!els.weekBars) return;
@@ -763,7 +926,7 @@ function renderActiveTask() {
   els.activeTask.textContent = show ? `Working on: ${task.text}${totals}` : "";
   els.activeTask.title = show ? task.text : "";
 }
-function addTask(text) {
+function addTask(text, tag = "", estimateSessions = 0) {
   adoptExternalState();
   const clean = Core.cleanText(String(text || ""), 120);
   if (!clean) return false;
@@ -774,6 +937,7 @@ function addTask(text) {
   const task = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     text: clean, done: false, focusMinutes: 0, focusSessions: 0, createdAt: Date.now(),
+    tag: Core.cleanText(String(tag || ""), 32), estimateSessions: Core.clampInt(estimateSessions, 0, 99, 0),
   };
   const wasEmpty = tasks.length === 0;
   tasks.unshift(task);
@@ -877,12 +1041,25 @@ function selectTask(id) {
   selectedTaskId = selectedTaskId === id ? null : id;
   persistTasks(); renderTasks(); renderActiveTask();
 }
+function renderTagTools() {
+  const sel = $("tag-filter"); if (!sel) return;
+  const tags = Core.listTags(tasks);
+  if (tagFilter && !tags.some((t) => t.toLowerCase() === tagFilter.toLowerCase())) tagFilter = "";
+  const current = tagFilter;
+  const mkOpt = (label, value) => { const o = document.createElement("option"); o.textContent = label; o.value = value; return o; };
+  sel.replaceChildren(mkOpt("All tags", ""), ...tags.map((t) => mkOpt(`#${t}`, t)));
+  sel.value = current;
+  const has = Boolean(tagFilter);
+  for (const id of ["tag-rename","tag-rename-btn","tag-delete-btn"]) { const el = $(id); if (el) el.disabled = !has; }
+}
 function renderTasks() {
   const active = document.activeElement;
   const focusKey = active && active.dataset && active.dataset.taskId
     ? `${active.dataset.taskId}:${active.dataset.taskRole}` : null;
+  renderTagTools();
+  const visibleTasks = tagFilter ? tasks.filter((t) => t.tag.toLowerCase() === tagFilter.toLowerCase()) : tasks;
   const fragment = document.createDocumentFragment();
-  for (const task of tasks) {
+  for (const task of visibleTasks) {
     const li = document.createElement("li");
     li.className = `task-item${task.done ? " done" : ""}${task.id === selectedTaskId ? " selected" : ""}${task.id === enteredTaskId ? " task-item-enter" : ""}`;
 
@@ -906,6 +1083,13 @@ function renderTasks() {
     text.className = "task-text";
     text.textContent = task.text; // textContent keeps task text inert.
     select.appendChild(text);
+    if (task.tag || task.estimateSessions > 0) {
+      const meta = document.createElement("span");
+      meta.className = "task-focus";
+      meta.textContent = [task.tag ? `#${task.tag}` : "",
+        task.estimateSessions > 0 ? `${task.focusSessions}/${task.estimateSessions} est. sessions` : ""].filter(Boolean).join(" · ");
+      select.appendChild(meta);
+    }
     if (task.focusMinutes > 0 || task.focusSessions > 0) {
       const badge = document.createElement("span");
       badge.className = "task-focus";
@@ -937,7 +1121,8 @@ function renderTasks() {
   }
   const doneCount = tasks.filter((t) => t.done).length;
   els.taskCounter.textContent = `${doneCount}/${tasks.length} done`;
-  els.taskEmpty.hidden = tasks.length > 0;
+  els.taskEmpty.hidden = visibleTasks.length > 0;
+  els.taskEmpty.textContent = tasks.length && tagFilter ? `No tasks with tag #${tagFilter}.` : "No tasks yet. Add one above, or just press Start to focus without a task.";
   if (els.clearCompleted) els.clearCompleted.hidden = doneCount === 0;
 }
 
@@ -1035,6 +1220,7 @@ function readSettingsForm() {
     shortMin: $("set-short").value,
     longMin: $("set-long").value,
     sessionsBeforeLong: $("set-cycle").value,
+    dailyGoalMin: $("set-goal") ? $("set-goal").value : settings.dailyGoalMin,
     autoStartBreaks: $("set-autobreak").checked,
     autoStartFocus: $("set-autofocus").checked,
     soundEnabled: $("set-sound").checked,
@@ -1050,6 +1236,7 @@ function fillSettingsForm() {
   $("set-short").value = settings.shortMin;
   $("set-long").value = settings.longMin;
   $("set-cycle").value = settings.sessionsBeforeLong;
+  if ($("set-goal")) $("set-goal").value = settings.dailyGoalMin;
   $("set-autobreak").checked = settings.autoStartBreaks;
   $("set-autofocus").checked = settings.autoStartFocus;
   $("set-sound").checked = settings.soundEnabled;
@@ -1110,7 +1297,7 @@ function saveSettings() {
   if (!next) {
     errorEl.textContent = Object.values(errors)[0];
     errorEl.hidden = false;
-    const firstField = { focusMin: "set-focus", shortMin: "set-short", longMin: "set-long", sessionsBeforeLong: "set-cycle" }[Object.keys(errors)[0]];
+    const firstField = { focusMin: "set-focus", shortMin: "set-short", longMin: "set-long", sessionsBeforeLong: "set-cycle", dailyGoalMin: "set-goal" }[Object.keys(errors)[0]];
     if (firstField) $(firstField)?.focus();
     return;
   }
@@ -1196,7 +1383,7 @@ function exportData() {
     announce("Exporting saved settings; unsaved Settings edits are not included.");
   }
   const payload = Core.buildExport({
-    settings, tasks, selectedTaskId, stats,
+    settings, tasks, selectedTaskId, stats, profiles,
     theme: document.documentElement.dataset.theme,
   });
   downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), "focusforge-backup.json");
@@ -1208,11 +1395,12 @@ function applyImportedData(imported) {
   tasks = imported.tasks;
   selectedTaskId = imported.selectedTaskId;
   stats = imported.stats;
+  if (imported.profiles !== null) profiles = Core.sanitizeProfiles(imported.profiles); // old backups have no profiles: keep current
   timerState = Core.freshTimerState("focus", settings);
-  const saved = [persistSettings(), persistTasks(), persistStats()];
+  const saved = [persistSettings(), persistTasks(), persistStats(), persistProfiles()];
   saved.push(applyTheme(imported.theme, true));
   saved.push(applyTimerState());
-  renderTasks(); renderActiveTask();
+  renderTasks(); renderActiveTask(); renderProfiles(); renderStats();
   announce(saved.every(Boolean)
     ? "FocusForge data imported."
     : "FocusForge data imported on screen but could not be fully saved. It may be lost on reload unless storage is freed and you import again.");
@@ -1234,7 +1422,7 @@ async function importDataFile(file) {
   if (!imported) { fail("Import file is not a FocusForge backup. Nothing was changed."); return; }
   openConfirm({
     title: "Replace current data?",
-    body: `Importing replaces settings, ${tasks.length} current task(s), statistics, and theme with the backup (${imported.tasks.length} task(s)), and discards the current timer phase. Export first if you need the current data.`,
+    body: `Importing replaces settings, ${tasks.length} current task(s), statistics, and theme with the backup (${imported.tasks.length} task(s)), and discards the current timer phase. ${imported.profiles === null ? `This older backup contains no focus profiles, so your ${profiles.length} current profile(s) will be kept.` : `Your ${profiles.length} current focus profile(s) will be replaced by ${imported.profiles.length} profile(s) from the backup.`} Export first if you need the current data.`,
     okLabel: "Replace data",
     cancelLabel: "Keep current data",
     onConfirm: () => { applyImportedData(imported); settingsSnapshot = null; forceCloseSettings(); },
@@ -1243,7 +1431,7 @@ async function importDataFile(file) {
 function clearAllData() {
   openConfirm({
     title: "Clear all FocusForge data?",
-    body: "Settings, tasks, statistics, theme, timer state, and license check state stored in this browser will be removed. This cannot be undone.",
+    body: `Settings, tasks, statistics, theme, timer state, license check state, and ${profiles.length} saved focus profile(s)${profiles.length ? ` (${profiles.map((p) => p.name).join(", ")})` : ""} stored in this browser will be removed. This cannot be undone.`,
     okLabel: "Clear all data",
     cancelLabel: "Keep my data",
     onConfirm: () => {
@@ -1266,6 +1454,8 @@ function clearAllData() {
       tasks = [];
       selectedTaskId = null;
       stats = Core.sanitizeStats(null);
+      profiles = [];
+      stopAmbient();
       entitlement = Core.sanitizeEntitlementState(null);
       if (els.licenseInput) els.licenseInput.value = "";
       timerState = Core.freshTimerState("focus", settings);
@@ -1287,7 +1477,7 @@ function clearAllData() {
         storageWarningShown = true;
         showStorageWarning("Storage is blocked, so some FocusForge data could not be removed and may reappear on reload. Check browser site-data settings, then clear again.");
       }
-      renderTasks(); renderActiveTask(); renderProSupport();
+      renderTasks(); renderActiveTask(); renderProSupport(); renderProfiles(); renderStats();
     },
   });
 }
@@ -1386,8 +1576,6 @@ function shareStats() {
   });
   x.fillStyle = "#9A9AA8"; x.font = font(600, 16);
   x.fillText("arj-codex.github.io/focusforge", 56, h - 70);
-  x.fillStyle = "#FFC93C"; x.font = font(700, 16);
-  x.fillText("By A.R.J", 56, h - 44);
   if (typeof canvas.toBlob === "function") {
     canvas.toBlob((blob) => {
       if (blob) { downloadBlob(blob, "focusforge-stats.png"); announce("Stats card downloaded."); }
@@ -1491,12 +1679,35 @@ els.taskForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const text = els.taskInput.value.trim();
   if (!text) return;
-  if (addTask(text)) {
+  if (addTask(text, $("task-tag")?.value || "", $("task-estimate")?.value || 0)) {
     els.taskInput.value = "";
+    if ($("task-tag")) $("task-tag").value = "";
+    if ($("task-estimate")) $("task-estimate").value = "";
     els.taskInput.focus();
   }
 });
 if (els.clearCompleted) els.clearCompleted.addEventListener("click", clearCompletedTasks);
+document.querySelectorAll(".report-range").forEach((btn) => {
+  btn.addEventListener("click", () => { reportDays = Number(btn.dataset.days) || 30; renderReport(); });
+});
+$("report-csv")?.addEventListener("click", () => {
+  adoptExternalState(); renderStats();
+  downloadBlob(new Blob([Core.reportCsv(stats, reportDays)], { type: "text/csv" }), `focusforge-report-${reportDays}d.csv`);
+  announce(`${reportDays}-day report CSV downloaded.`);
+});
+$("profile-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (saveProfile($("profile-name")?.value || "")) $("profile-name").value = "";
+});
+$("ambient-toggle")?.addEventListener("click", () => { if (ambient) { stopAmbient(); announce("Ambient sound stopped."); } else startAmbient(); });
+$("ambient-type")?.addEventListener("change", () => { if (ambient) startAmbient(); });
+$("ambient-volume")?.addEventListener("input", (event) => {
+  if (ambient) { const v = Math.min(100, Math.max(0, Number(event.target.value) || 0)) / 100; ambient.gain.gain.value = v * 0.5; if (ambient.lfoGain) ambient.lfoGain.gain.value = v * 0.12; const st = $("ambient-status"); if (st) st.textContent = v > 0 ? "Playing" : "Playing (muted)"; }
+});
+$("tag-filter")?.addEventListener("change", (e) => { tagFilter = e.target.value; renderTasks(); });
+$("tag-rename-btn")?.addEventListener("click", () => { adoptExternalState(); const to = $("tag-rename")?.value || ""; const r = Core.renameTag(tasks, tagFilter, to); if (!r.changed) { announce("Enter a new tag name different from the current one."); return; } tasks = r.tasks; tagFilter = Core.cleanText(to, 32); persistTasks(); if ($("tag-rename")) $("tag-rename").value = ""; renderTasks(); announce(`Tag renamed on ${r.changed} task(s).`); });
+$("tag-delete-btn")?.addEventListener("click", () => { adoptExternalState(); const tag = tagFilter; if (!tag) return; openConfirm({ title: "Delete tag?", body: `Remove tag #${tag} from all tasks? The tasks themselves are kept.`, okLabel: "Delete tag", cancelLabel: "Keep tag", onConfirm: () => { adoptExternalState(); const r = Core.deleteTag(tasks, tag); tasks = r.tasks; tagFilter = ""; persistTasks(); renderTasks(); announce(`Tag #${tag} removed from ${r.changed} task(s).`); } }); });
+window.addEventListener("pagehide", stopAmbient);
 $("undo-btn")?.addEventListener("click", () => {
   const restore = undoState?.restore;
   hideUndo();
@@ -1684,12 +1895,13 @@ function init() {
   applyTimerState();
   renderTasks();
   renderActiveTask();
+  renderProfiles();
   renderProSupport();
   registerServiceWorker();
 }
 init();
 
-/* ---- Back law (2026-12-17) by A.R.J ----
+/* ---- Back law (2026-12-17) ----
    Internal Back is immediate unless unsaved data or a running operation
    would be lost. Back on the root screen (Android) and closing the desktop
    window ask Stay/Exit first. The Android shell calls __arjBack(); the

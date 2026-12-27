@@ -1,4 +1,4 @@
-/* Complete in-app user guide by A.R.J.
+/* Complete in-app user guide.
    Structured DOM with textContent only: guide text is never parsed as HTML,
    and styling lives in style.css so the Content Security Policy stays strict. */
 (() => {
@@ -6,7 +6,7 @@
 
   const SECTIONS = [
     ["Back button and exiting", ["Back inside the app returns to the previous screen or closes the open dialog immediately. If a form has unsaved changes, or an operation is running, Back first asks whether to discard or keep editing. On the main (root) screen, the Android Back button and closing the desktop window ask Stay or Exit before the app closes, with a clear warning when unsaved work or a running operation would be lost."]],
-    ["Download", ["Current version: 1.0.3 (2026-12-26)", "Official downloads: GitHub Releases: https://github.com/ARJ-CODEX/focusforge/releases (tag v1.0.3)", "Version 1.0.3 is a native Android release by A.R.J. Download FocusForge-1.0.3-android.apk from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.", "Verify before installing", "Download only from the official GitHub Releases page above. Verify the SHA-256 checksum of every downloaded asset against SHA256SUMS published with this release before installing; checksum verification does not replace code signing. No Pro checkout is configured in this release and no payment is taken in the app. To support A.R.J voluntarily, use the coffee icon in the app or the official donate page: https://arj-donate.pages.dev. The free version is complete. See CHANGELOG.md for version history and update notes. Back up or export your data before updating when the app provides an export option."]],
+    ["Download", ["Current version: 1.0.5 (2026-12-27)", "Official downloads: GitHub Releases: https://github.com/ARJ-CODEX/focusforge/releases (tag v1.0.5)", "Version 1.0.5 is a native Android release. Download FocusForge-1.0.5-android.apk from the official GitHub Releases page above; it is signed with the A.R.J Android release key. The official release is the Android APK; the web demo is a preview of the same shell, not a separate Web/PWA release.", "Verify before installing", "Download only from the official GitHub Releases page above. Verify the SHA-256 checksum of every downloaded asset against SHA256SUMS published with this release before installing; checksum verification does not replace code signing. No Pro checkout is configured in this release and no payment is taken in the app. To support A.R.J voluntarily, use the coffee icon in the app or the official donate page: https://arj-donate.pages.dev. The free version is complete. See CHANGELOG.md for version history and update notes. Back up or export your data before updating when the app provides an export option."]],
     ["Start a focus session", [
       "Add a task, select it so it appears as the current task, review the timer settings, then press Start.",
       "Use the Focus, Short Break, and Long Break tabs to choose a phase. Switching, skipping, or resetting a phase with progress asks for confirmation first, so a session is never discarded by one accidental tap. Skipping also offers Undo for a few seconds, restoring the skipped phase with the time it had left.",
@@ -29,6 +29,7 @@
     ["Statistics and streaks", [
       "Sessions today, focus minutes, and the day streak use your local calendar day, including daylight-saving changes.",
       "The Last 7 days chart shows focus minutes per day from a local history kept for up to 366 days.",
+      "The Long-term report shows 30, 90, or 365 days with best day, strongest weekday, best focus hour (recorded from this version onward), and CSV download. Focus profiles save named settings presets. The Daily goal ring tracks today against your goal. Ambient sound is generated on this device and works offline. Tasks can carry a tag/project and estimated sessions.",
       "A streak continues when you complete a focus session on consecutive local days and resets after a missed day. Clock or timezone changes do not erase an earned streak: if the clock moves backwards, sessions still count and the streak is preserved, and a running phase never gains time beyond the remaining time that was saved.",
     ]],
     ["Settings", [
@@ -48,7 +49,7 @@
     ]],
     ["Your data: export, import, and clear", [
       "Settings, tasks, statistics, theme, timer state, and license check state are stored only in this browser on this device. A license key itself is never stored. FocusForge has no account and sends no data to a server.",
-      "Export in Settings or the menu downloads a JSON backup, including per-task focus minutes and session counts. Import validates and sanitizes a backup, including older backups without per-task totals, then asks before replacing current data. Clear all data removes FocusForge data, including license check state, from this browser after confirmation. Exported backups do not include license or entitlement state, and importing a backup does not change it.",
+      "Export in Settings or the menu downloads a JSON backup, including per-task focus minutes and session counts. Import validates and sanitizes a backup, including older backups without per-task totals, then asks before replacing current data. Clear all data removes FocusForge data, including saved focus profiles (names and settings) and license check state, from this browser after confirmation; the confirmation lists the profile names being removed. Exported backups do not include license or entitlement state, and importing a backup does not change it.",
       "If storage is blocked or full, FocusForge warns on every failure episode and never claims an unsaved change was saved: Settings stays open, and task or import changes that only exist on screen are announced as unsaved. Export a backup, then free browser storage so changes can be saved again. If saved data is corrupt, in an unreadable shape, or contains individual invalid records, FocusForge isolates the bad part, preserves the original value as a backup copy in the browser, warns you which part could not be read, and starts only that part fresh; it never silently deletes the only copy. If storage is too full to preserve that backup copy, FocusForge says so and refuses to overwrite the original until storage is freed. Clear all data also removes those preserved copies, and if removal itself is blocked it says the data may reappear on reload instead of claiming success.",
       "Data from the earlier FocusFlow storage keys is migrated once, without overwriting newer FocusForge data. Corrupt legacy values are left in place for manual recovery instead of being deleted.",
     ]],
@@ -65,13 +66,13 @@
       "License key says format is valid but plan stays Free: that is expected in this build. Activation requires an A.R.J-configured verifier, which is not configured yet; no payment was taken and no Pro entitlement was granted.",
     ]],
     ["Pro and Support", [
-      "FocusForge is free and genuinely useful as it is. The Pomodoro timer, tasks with per-task focus attribution, daily statistics, streaks, 7-day history, offline use, export/import, notifications, and screen wake lock are included free and are not locked behind Pro.",
-      "Planned Pro extras — advanced focus reports, saved focus profiles, and extended long-term insights — are not available yet. They are feature-flagged off in this build, so the app does not pretend they can be bought or unlocked today.",
+      "FocusForge is free and genuinely useful as it is. The Pomodoro timer, tasks with per-task focus attribution, daily statistics, streaks, 7-day history, 30/90/365-day reports with CSV, saved profiles, ambient sound, daily goal, offline use, export/import, notifications, and screen wake lock are included free and are not locked behind Pro.",
+      "Advanced focus reports (30/90/365 days with CSV export), saved focus profiles, extended long-term insights, a daily goal ring, on-device ambient sound, and task tags with estimate-vs-actual sessions are included free for everyone in this build. Nothing needs to be bought or unlocked.",
       "To support A.R.J voluntarily, tap the coffee icon in the menu or footer — it opens the official donate page (arj-donate.pages.dev). Pro checkout is not configured yet, so Pro cannot be bought and nothing is charged here. Do not send money or crypto to any other address or page claiming to represent FocusForge or A.R.J.",
       "License activation is not available in this build because A.R.J has not configured a license verifier yet. The license form checks only the key format and checksum (FF-PRO-XXXX-XXXX-XXXX-XXXX). A valid format alone does not grant Pro, charge you, or send the key anywhere, and the key itself is not stored. Only the resulting plan/status is kept on this device, and stored Pro claims are not trusted without verification. Use Clear license check state in Pro & Support, or Clear all data in Settings, to remove that state.",
     ]],
     ["Privacy and license", [
-      "FocusForge stores data locally, uses no tracking, ads, accounts, or runtime dependencies, and renders task text without HTML injection.",
+      "FocusForge stores data locally, uses no tracking, ads, accounts, or runtime dependencies, and renders task text without HTML injection. Saved focus profile names and their settings are stored only on this device, are included in exported backups, and are removed by Clear all data.",
       "Proprietary A.R.J License. All rights reserved. See LICENSE in the repository.",
       "A.R.J",
     ]],
@@ -157,7 +158,7 @@
     const body = document.createElement("div");
     body.className = "arj-guide-body";
     const intro = document.createElement("p");
-    intro.textContent = "FocusForge is a Pomodoro timer and task tracker by A.R.J.";
+    intro.textContent = "FocusForge is a Pomodoro timer and task tracker.";
     body.appendChild(intro);
     for (const [heading, paragraphs] of SECTIONS) {
       const h = document.createElement("h3");

@@ -83,7 +83,7 @@ test("PWA manifest, SVG icon, and service worker are complete", () => {
   assert.match(app, /serviceWorker\.register\("sw\.js"\)/);
   assert.match(sw, /notificationclick/);
   assert.match(sw, /request\.mode === "navigate"/);
-  assert.match(sw, /focusforge-v13/);
+  assert.match(sw, /focusforge-v16/);
 });
 
 test("theme follows system first and README claims match implementation", () => {
@@ -91,7 +91,7 @@ test("theme follows system first and README claims match implementation", () => 
   assert.match(readme, /first visit follows the system preference/);
   assert.match(readme, /share card/i);
   assert.match(readme, /arj-codex\.github\.io\/focusforge/);
-  assert.doesNotMatch(readme, /progress ring/);
+  assert.match(readme, /progress ring/); // daily-goal ring is real in this build
 });
 
 test("glossy FORGE graphics and smooth compositor-friendly motion", () => {

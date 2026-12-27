@@ -79,7 +79,7 @@ test("export v2 round-trips attribution; v1 imports default to zero", () => {
     selectedTaskId: "a",
     stats: { date: Core.localDateKey(), sessions: 3, focusMinutes: 75, history: { [Core.localDateKey()]: { sessions: 3, focusMinutes: 75 } } },
   });
-  assert.equal(exported.version, 2);
+  assert.equal(exported.version, 3);
   const imported = Core.parseImport(JSON.parse(JSON.stringify(exported)));
   assert.equal(imported.tasks[0].focusMinutes, 75);
   assert.equal(imported.tasks[0].focusSessions, 3);
